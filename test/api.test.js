@@ -23,6 +23,7 @@ test('模拟 DeepSeek 响应，检查请求结构、说法分类和日期精度'
   }] })
   const result = await runExtraction(LIVE_SAMPLE, env, async (url, request) => {
     assert.equal(url, 'https://api.deepseek.com/chat/completions')
+    assert.equal(request.redirect, 'manual')
     const input = JSON.parse(request.body)
     assert.equal(input.model, 'deepseek-flash')
     assert.equal(input.thinking.type, 'disabled')
@@ -39,6 +40,7 @@ test('模拟模型网络错误、限额耗尽和坏输出，各返回稳定状�
   const failures = [
     [502, async () => { throw new Error('ECONNRESET') }],
     [429, async () => new Response(null, { status: 429 })],
+    [502, async () => Response.redirect('https://example.test/redirected-model')],
     [502, async () => Response.json({ choices: [{ message: { content: '{"error":"bad"}' } }] })],
   ]
   for (const [status, fetcher] of failures) {

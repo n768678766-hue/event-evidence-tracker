@@ -138,7 +138,8 @@ export async function runExtraction(input, env, fetcher = (...args) => globalThi
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...request.headers },
     body: JSON.stringify(request.payload),
-    redirect: 'error',
+    // Reject non-2xx below without forwarding authorization to a redirect target.
+    redirect: 'manual',
     signal: AbortSignal.timeout(25_000),
   }).catch((error) => {
     console.error('Model transport failure:', error.name, String(error.message).slice(0, 160))
