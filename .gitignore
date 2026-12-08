@@ -1,0 +1,13 @@
+node_modules/
+dist/
+build/
+temp/
+outputs/
+tmp/
+.env
+.env.*
+!.env.example
+*.log
+.sites-runtime/
+.sites-checkout/
+__pycache__/

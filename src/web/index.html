@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="从公告原句回溯 A 股并购事件的结论变化。">
+  <title>A 股并购事件证据时间线</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="top-inner">
+      <a class="brand" href="/" aria-label="A 股并购事件证据时间线首页">
+        <span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>A 股并购事件证据时间线</span>
+      </a>
+      <button class="text-button" id="reset" type="button">重置演示</button>
+    </div>
+  </header>
+  <main class="shell">
+    <section class="masthead" aria-labelledby="page-title">
+      <div>
+        <div class="eyebrow"><span class="live-dot"></span> 研究工作台</div>
+        <h1 id="page-title">并购事件追踪</h1>
+        <p>跟踪公告如何改变交易判断，逐条核对原文证据。</p>
+      </div>
+      <div class="master-actions">
+        <button class="button" id="alerts" type="button">站内提醒 <span class="count" id="alert-count">0</span></button>
+        <button class="button" id="paste" type="button">粘贴分析</button>
+        <button class="button primary" id="import" type="button"><span aria-hidden="true">＋</span> 导入公告</button>
+      </div>
+    </section>
+    <div class="workspace">
+      <aside aria-label="事件与回放" class="left-column">
+        <section class="panel side-panel">
+          <div class="panel-title"><h2>追踪事件</h2><span class="count" id="event-count"></span></div>
+          <div id="events"></div>
+        </section>
+        <section class="panel side-panel replay-panel">
+          <div class="panel-title"><h2>公告回放</h2><span class="tag replay">示例</span></div>
+          <div id="quick-imports"></div>
+        </section>
+        <button class="panel pending-button" id="pending" type="button">
+          <span>待核验材料</span><span class="count" id="pending-count">0</span>
+        </button>
+      </aside>
+      <section class="event-column" id="event-content" aria-label="事件详情"></section>
+      <aside class="panel evidence" id="evidence" aria-labelledby="evidence-heading"></aside>
+    </div>
+    <footer>A 股公告证据整理 <span>·</span> 仅用于事件研究 <span>·</span> 浏览器内独立演示</footer>
+  </main>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <dialog id="modal" aria-labelledby="modal-title">
+    <div class="modal-top"><h2 id="modal-title"></h2><button class="icon-button" id="close" type="button" aria-label="关闭">×</button></div>
+    <div id="modal-content"></div>
+  </dialog>
+</body>
+</html>
