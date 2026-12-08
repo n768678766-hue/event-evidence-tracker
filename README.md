@@ -2,7 +2,7 @@
 
 面向跟踪上市公司交易的研究员。打开事件时先看最新状态和状态变化，再从结论定位公告引句、来源与 PDF 页码。历史版本用来回看当时可获得的证据。
 
-[公网演示](https://event-evidence-tracker.sunsetpiece64.chatgpt.site) · [源码仓库](https://github.com/n768678766-hue/event-evidence-tracker) · [公告验收表](docs/source-review.md) · [测试说明](docs/testing.md) · [AI 使用与验证](docs/ai-verification.md)
+[公网演示](https://event-evidence-tracker.sunsetpiece64.chatgpt.site) · [源码仓库](https://github.com/n768678766-hue/event-evidence-tracker) · [86 秒操作视频](https://github.com/n768678766-hue/event-evidence-tracker/releases/download/v1.0.0/event-evidence-tracker-demo.mp4) · [公告验收表](docs/source-review.md) · [测试说明](docs/testing.md) · [AI 使用与验证](docs/ai-verification.md)
 
 ## 约 90 秒体验
 

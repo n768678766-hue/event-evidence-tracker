@@ -17,6 +17,7 @@ test('模拟 DeepSeek 响应，检查请求结构、说法分类和日期精度'
     claims: [
       { kind: 'fact', summary: '签署意向书', quote: '双方于 2025 年 12 月 11 日签署意向书。' },
       { kind: 'opinion', summary: '公司预计效率改善', quote: '公司预计交易将提高经营效率。' },
+      { kind: 'inference', summary: '虚构样本中没有可支持该推断的来源', quote: '若审批进度不及预期，交割可能推迟。' },
       { kind: 'rumor', summary: '市场传言已批准', quote: '另有市场传言称该交易已获得批准' },
     ],
   }] })
@@ -31,7 +32,7 @@ test('模拟 DeepSeek 响应，检查请求结构、说法分类和日期精度'
   assert.equal(result.raw, raw)
   assert.equal(result.trades[0].disclosed, null)
   assert.equal(result.trades[0].occurred.precision, 'month')
-  assert.deepEqual(result.trades[0].claims.map((claim) => claim.kind), ['fact', 'opinion', 'rumor'])
+  assert.deepEqual(result.trades[0].claims.map((claim) => claim.kind), ['fact', 'opinion', 'inference', 'rumor'])
 })
 
 test('模拟模型网络错误、限额耗尽和坏输出，各返回稳定状态', async () => {
