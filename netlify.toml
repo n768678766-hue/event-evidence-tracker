@@ -1,0 +1,19 @@
+[build]
+  command = "node scripts/build-pages.mjs --full"
+  publish = "dist/pages"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[functions]
+  directory = "netlify/functions"
+
+[[redirects]]
+  from = "/api/model"
+  to = "/.netlify/functions/model"
+  status = 200
+
+[[redirects]]
+  from = "/api/analyze"
+  to = "/.netlify/functions/analyze"
+  status = 200
