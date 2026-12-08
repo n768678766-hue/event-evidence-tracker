@@ -124,7 +124,7 @@ function safeConfig(env) {
   try { return getConfig(env) } catch { return null }
 }
 
-export async function runExtraction(input, env, fetcher = fetch) {
+export async function runExtraction(input, env, fetcher = (...args) => globalThis.fetch(...args)) {
   if (typeof input !== 'string' || input.trim().length < 8 || input.length > MAX_INPUT) {
     throw new AnalysisError(400, '请输入 8–6000 字的事件材料。')
   }
@@ -140,7 +140,10 @@ export async function runExtraction(input, env, fetcher = fetch) {
     body: JSON.stringify(request.payload),
     redirect: 'error',
     signal: AbortSignal.timeout(25_000),
-  }).catch(() => { throw new AnalysisError(502, '模型请求超时或连接失败，请稍后重试。') })
+  }).catch((error) => {
+    console.error('Model transport failure:', error.name, String(error.message).slice(0, 160))
+    throw new AnalysisError(502, '模型请求超时或连接失败，请稍后重试。')
+  })
   if (response.status === 429) throw new AnalysisError(429, '模型调用达到额度或频率限制，请稍后重试。')
   if (!response.ok) throw new AnalysisError(502, '模型服务暂不可用，请稍后重试。')
   const result = await response.json().catch(() => null)
