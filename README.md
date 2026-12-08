@@ -21,7 +21,7 @@
 
 ## 运行
 
-需要 Node.js 22 或以上。应用没有 npm 运行时依赖。
+需要 Node.js 22.9 或以上。应用没有 npm 运行时依赖。
 
 ```bash
 npm test
