@@ -188,6 +188,11 @@ function renderEvidence(event, version) {
 }
 
 async function showAnalysis() {
+  if (document.documentElement.dataset.mode === 'replay') {
+    openModal('关于实时分析', '<p class="modal-intro">当前是公告回放镜像。请前往完整演示使用 DeepSeek 实时分析。</p>' +
+      '<div class="dialog-actions"><a class="button primary" href="https://event-evidence-tracker.sunsetpiece64.chatgpt.site/">打开完整演示</a></div>')
+    return
+  }
   openModal('粘贴分析', '<p class="modal-intro">模型会提取交易各方、方式和带原句的说法。提交内容会发给配置的模型服务，请只粘贴可公开材料。</p>' +
     '<div class="analysis-tools"><span class="tag past" id="model-status">正在检查模型</span><button class="text-button" data-action="sample">填入虚构测试材料</button></div>' +
     '<form id="analysis-form"><label for="input-text">材料正文</label><textarea id="input-text" minlength="8" maxlength="6000" required placeholder="粘贴一段公告或报道…">' +
