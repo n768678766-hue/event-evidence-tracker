@@ -108,6 +108,7 @@ h1 { font-size: clamp(1.85rem, 3vw, 2.7rem); letter-spacing: -.035em; line-heigh
 .version strong { font-size: .9rem; line-height: 1.4; }
 .version small { color: var(--muted); margin-top: 3px; line-height: 1.35; }
 .version-date { font-variant-numeric: tabular-nums; }
+.version-date time { white-space: nowrap; }
 .version-status { text-align: right; }
 .evidence { scroll-margin-top: 12px; }
 .evidence-head { padding: 14px 16px; border-bottom: 1px solid var(--edge); }

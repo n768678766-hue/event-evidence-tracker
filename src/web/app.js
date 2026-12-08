@@ -6,6 +6,10 @@ const $ = (id) => document.getElementById(id)
 const modal = $('modal')
 const stages = { ...STAGES, unknown: '未建档' }
 const versionLabels = { current: '当前版本', historical: '历史版本', corrected: '已被更正', conflict: '证据冲突' }
+const claimLabels = {
+  intent: '意向协议', halt: '停牌安排', agreement: '合并协议', ratio: '拟换股比例',
+  cancellation: '取消通知', prerequisite: '前置条件',
+}
 const timezone = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'medium',
 })
@@ -153,7 +157,7 @@ function render() {
       const item = version.document
       return '<li class="' + (viewed === version ? 'chosen' : '') + '"><button class="version" data-version="' +
         esc(item.id) + '" aria-pressed="' + (viewed === version) + '">' +
-        '<span class="version-date"><strong>' + dateLabel(item.occurred) + '</strong><small>披露 ' + dateLabel(item.disclosed) + '</small></span>' +
+        '<span class="version-date"><strong>' + dateLabel(item.occurred) + '</strong><small>披露 <time>' + dateLabel(item.disclosed) + '</time></small></span>' +
         '<span class="version-body"><strong>' + esc(item.headline) + '</strong><small>' + esc(item.publisher) +
         ' · 第 ' + version.number + ' 版</small></span><span class="version-status">' + stageTag(item.stage) +
         '<small>' + esc(versionLabels[version.result]) + '</small></span></button></li>'
@@ -169,8 +173,9 @@ function renderEvidence(event, version) {
     '<div class="evidence-main"><div class="source-label">' + esc(doc.publisher) + ' · ' + esc(doc.number) +
     '</div><h3>' + esc(doc.title) + '</h3><div class="claim-tabs" aria-label="公告说法">' +
     doc.claims.map((item) => '<button data-claim="' + esc(item.id) + '" aria-pressed="' + (item.id === claim.id) + '">' +
-      esc(KINDS[item.kind]) + '</button>').join('') + '</div>' +
-    '<div class="claim-head"><strong>' + esc(claim.summary) + '</strong></div>' +
+      esc(claimLabels[item.id] || KINDS[item.kind]) + '</button>').join('') + '</div>' +
+    '<div class="claim-head">' + (claimLabels[claim.id] ? tag(KINDS[claim.kind], 'past') + ' ' : '') +
+    '<strong>' + esc(claim.summary) + '</strong></div>' +
     '<blockquote>' + esc(claim.quote) + '</blockquote>' +
     '<div class="page-line"><span>' + esc(pageLabel) + '</span><a class="inline-link" target="_blank" rel="noopener noreferrer" href="' +
     esc(doc.url) + '#page=' + claim.page + '">打开原文</a></div>' +
