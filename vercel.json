@@ -1,0 +1,6 @@
+{
+  "framework": null,
+  "buildCommand": "node scripts/build-pages.mjs --full",
+  "outputDirectory": "dist/pages",
+  "functions": { "api/analyze.js": { "maxDuration": 32 } }
+}
