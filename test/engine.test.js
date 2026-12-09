@@ -126,7 +126,7 @@ test('人工核验新建事件并补入乱序公告，保留原始模型结果�
     }, [{ number: 1, text: quote }])
     const input = {
       tradeIndex: 0, claimIndex: 0, title: '测试公告', publisher: '甲公司', confirmed: true,
-      url: 'https://example.com/notice-' + index + '.pdf',
+      url: index < 2 ? '' : 'https://example.com/notice-' + index + '.pdf',
       buyer: '甲公司', target: '乙公司', method: 'swap', eventKey, stage,
       occurred: index ? '' : '2025-09-05', disclosed: dates[index], summary: '人工选定的节点',
     }
@@ -146,6 +146,8 @@ test('人工核验新建事件并补入乱序公告，保留原始模型结果�
   assert.deepEqual(events[0].versions.map((version) => version.document.stage), ['planning', 'proposal', 'approved', 'implemented'])
   assert.equal(events[0].versions[0].document.occurred.value, '2025-09-05')
   assert.equal(events[0].versions[0].document.claims[0].page, 1)
+  assert.equal(events[0].versions[0].document.url, null)
+  assert.equal(events[0].versions[0].document.materialId, 'approved-source-0')
   assert.equal(events[0].versions[0].importedAt, time)
   assert.equal(events[0].versions[0].document.reviewedAt, later)
   assert.equal(state.pending.at(-1).trades[0].occurred, undefined)

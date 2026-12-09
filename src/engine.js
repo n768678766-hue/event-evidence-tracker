@@ -200,11 +200,13 @@ export function reviewMaterial(state, id, review, at = new Date().toISOString())
   const extracted = item.trades[review.tradeIndex]
   const claim = extracted?.claims[review.claimIndex]
   if (!reviewableClaim(item, claim)) return reject('请选择能与原文匹配的事实引句；PDF 引句需有页码。')
-  const url = reviewSourceUrl(review.url)
+  const suppliedUrl = review.url?.trim()
+  const url = suppliedUrl ? reviewSourceUrl(suppliedUrl) : null
+  if (suppliedUrl && !url) return reject('官方公告链接需为有效的 HTTP 或 HTTPS 地址。')
   const disclosed = reviewDate(review.disclosed)
   const occurred = review.occurred ? reviewDate(review.occurred) : null
-  if (!url || !review.publisher || !disclosed || (review.occurred && !occurred)) {
-    return reject('请填写有效的公告链接、发布机构和日期。')
+  if (!review.publisher || !disclosed || (review.occurred && !occurred)) {
+    return reject('请填写发布机构和有效日期。')
   }
   if (!review.confirmed || !Object.hasOwn(STAGES, review.stage) || review.stage === 'conflict') {
     return reject('请选择事件阶段，并确认已核对公告原文。')
@@ -216,13 +218,13 @@ export function reviewMaterial(state, id, review, at = new Date().toISOString())
   if (!trade.buyer || !trade.target || trade.buyer === trade.target || !Object.hasOwn(METHODS, trade.method)) {
     return reject('请填写不同的交易主体和标的，选择交易方式。')
   }
-  if (existing?.records.some((record) => record.document.url === url)) return reject('这份来源已在该事件的时间线中。')
+  if (url && existing?.records.some((record) => record.document.url === url)) return reject('这份来源已在该事件的时间线中。')
   if (review.stage === 'implemented' && trade.method !== 'swap') return reject('请选择与交易方式相符的阶段。')
   const stageText = review.summary || claim.summary
   const page = item.source?.format === 'pdf' ? claim.page : null
   const document = {
     id: 'reviewed-' + id, origin: 'reviewed', title: review.title, publisher: review.publisher, number: review.number,
-    url, disclosed, occurred, trade, stage: review.stage,
+    url, materialId: id, disclosed, occurred, trade, stage: review.stage,
     stageEvidence: 'review', headline: stageText, reason: stageText, reviewedAt: at,
     pages: { [page]: claim.quote }, claims: [{ id: 'review', page, kind: 'fact', quote: claim.quote, summary: stageText }],
   }

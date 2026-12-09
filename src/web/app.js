@@ -266,6 +266,10 @@ function renderEvidence(event, version) {
   const doc = version.document
   const claim = doc.claims.find((item) => item.id === selectedClaim) ?? doc.claims.find((item) => item.id === doc.stageEvidence)
   const pageLabel = claim.page ? 'PDF 第 ' + claim.page + ' 页' + (claim.printed && claim.printed !== claim.page ? ' · 文内第 ' + claim.printed + ' 页' : '') : '正文引句'
+  const original = doc.url
+    ? '<a class="inline-link" target="_blank" rel="noopener noreferrer" href="' + esc(doc.url) +
+      (claim.page ? '#page=' + claim.page : '') + '">打开原文</a>'
+    : '<button class="inline-link" type="button" data-pending="' + esc(doc.materialId) + '" data-preview="text">查看导入正文</button>'
   $('evidence').innerHTML = '<div class="evidence-head"><h2 id="evidence-heading">证据详情</h2>' + tag(doc.reviewedAt ? '人工核验' : '公告回放', 'replay') + '</div>' +
     '<div class="evidence-main"><div class="source-label">' + esc(doc.publisher) + (doc.number ? ' · ' + esc(doc.number) : '') +
     '</div><h3>' + esc(doc.title) + '</h3><div class="claim-tabs" aria-label="公告说法">' +
@@ -274,8 +278,7 @@ function renderEvidence(event, version) {
     '<div class="claim-head">' + (claimLabels[claim.id] ? tag(KINDS[claim.kind], 'past') + ' ' : '') +
     '<strong>' + esc(claim.summary) + '</strong></div>' +
     '<blockquote>' + esc(claim.quote) + '</blockquote>' +
-    '<div class="page-line"><span>' + esc(pageLabel) + '</span><a class="inline-link" target="_blank" rel="noopener noreferrer" href="' +
-    esc(doc.url) + (claim.page ? '#page=' + claim.page : '') + '">打开原文</a></div>' +
+    '<div class="page-line"><span>' + esc(pageLabel) + '</span>' + original + '</div>' +
     '<div class="verified"><span aria-hidden="true">✓</span> 引句已与留存的原文片段匹配</div>' +
     '<dl class="dates"><div><dt>事件发生</dt><dd>' + dateLabel(claim.occurred ?? doc.occurred) +
     '</dd></div><div><dt>来源披露</dt><dd>' + dateLabel(doc.disclosed) +
@@ -614,7 +617,7 @@ function showBatch(id) {
   $('modal-content').dataset.batch = id
 }
 
-function showPending(id, parentBatch) {
+function showPending(id, parentBatch, previewText = false) {
   const opened = state.pending.find((item) => item.id === id)
   if (!opened) {
     openModal('待核验材料', state.pending.length || state.batches.length ? batchRows() + materialRows()
@@ -638,12 +641,13 @@ function showPending(id, parentBatch) {
       : '<button class="button primary" data-review="' + esc(opened.id) + '" data-parent-batch="' + esc(parentBatch) + '">人工核验</button>') +
     (parentBatch ? '<button class="text-button" data-batch="' + esc(parentBatch) + '">返回批次</button>'
       : '<button class="text-button" data-action="pending-list">返回清单</button>') + '</div></div>'
+  const text = '<details' + (previewText ? ' open' : '') + '><summary>查看分析正文</summary><p class="pasted-text">' + esc(opened.text) + '</p></details>'
   openModal(opened.review ? '已核验材料' : '待核验材料',
     (opened.source ? '<p class="material-source"><strong>' + esc(opened.source.name) + '</strong><br>' + esc(sourceRange(opened.source)) + '</p>' : '') +
     '<p class="modal-intro">' + (opened.review ? '此材料经人工核验后写入当前浏览器的事件时间线。下方保留原始模型分析。'
       : '引句与提交的正文比较。请核对公告出处、日期和原文页码，再写入时间线。') + '</p>' +
-    (trades || '<p class="empty">模型未抽取到可识别的并购交易。</p>') +
-    '<details><summary>查看分析正文</summary><p class="pasted-text">' + esc(opened.text) + '</p></details>', tools)
+    (previewText ? text : '') + (trades || '<p class="empty">模型未抽取到可识别的并购交易。</p>') +
+    (previewText ? '' : text), tools)
 }
 
 function showReview(id, parentBatch) {
@@ -673,7 +677,7 @@ function showReview(id, parentBatch) {
     '<div id="review-parties" class="review-grid">' + input('buyer', '交易主体') + input('target', '交易标的') +
     select('method', '交易方式', Object.entries(METHODS), '请选择') + '</div>' +
     '<div class="review-grid">' + input('title', '公告标题') + input('publisher', '发布机构') + '</div>' +
-    input('url', '官方公告链接', 'https://…') + '<a id="review-original" class="inline-link" target="_blank" rel="noopener noreferrer" hidden>打开公告原文</a>' +
+    input('url', '官方公告链接（选填）', 'https://…', false) + '<a id="review-original" class="inline-link" target="_blank" rel="noopener noreferrer" hidden>打开公告原文</a>' +
     '<div class="review-grid">' + input('occurred', '事件发生日期', 'YYYY-MM-DD，可留空', false) + input('disclosed', '公告披露日期', 'YYYY-MM-DD') + '</div>' +
     select('stage', '核验后的阶段', Object.entries(STAGES).filter(([key]) => key !== 'conflict'), '根据下方事实引句选择') +
     select('claimIndex', '支持该阶段的事实引句', []) + '<blockquote id="review-quote"></blockquote>' +
@@ -784,7 +788,7 @@ document.addEventListener('click', (event) => {
     $('evidence').querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true })
     if (matchMedia('(max-width: 1050px)').matches) $('evidence').scrollIntoView({ block: 'start', behavior: 'smooth' })
   }
-  if (data.pending) showPending(data.pending, data.parentBatch)
+  if (data.pending) showPending(data.pending, data.parentBatch, data.preview === 'text')
   if (data.batch) showBatch(data.batch)
   if (data.review) showReview(data.review, data.parentBatch)
   if (data.reviewedEvent) openReviewedEvent(data.reviewedEvent)

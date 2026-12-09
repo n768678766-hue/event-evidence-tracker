@@ -89,13 +89,19 @@ def check(browser):
         page.get_by_role("radio", name=action, exact=True).check()
         if index:
             page.locator('[name="eventKey"]').select_option(index=1)
-        page.get_by_label("官方公告链接").fill(url)
+        source_link = page.get_by_label("官方公告链接（选填）")
+        expect(source_link).not_to_have_attribute("required", "")
+        if index >= 2:
+            source_link.fill(url)
         page.get_by_label("事件发生日期").fill(occurred if index else "2024-09-31")
         page.get_by_label("公告披露日期").fill(disclosed)
         page.locator('[name="stage"]').select_option(stage)
         claim = page.locator('[name="claimIndex"] option').filter(has_text=hint).first
         page.locator('[name="claimIndex"]').select_option(claim.get_attribute("value"))
-        expect(page.get_by_role("link", name="打开公告原文")).to_have_attribute("href", url + "#page=1")
+        if index >= 2:
+            expect(page.get_by_role("link", name="打开公告原文")).to_have_attribute("href", url + "#page=1")
+        else:
+            expect(page.get_by_role("link", name="打开公告原文")).not_to_be_visible()
         page.get_by_role("checkbox").check()
         if index == 0:
             page.get_by_role("button", name="确认写入时间线").click()
@@ -113,7 +119,13 @@ def check(browser):
         expect(item).to_have_count(1)
         item.click()
         expect(page.locator("#evidence")).to_contain_text("人工核验")
-        expect(page.locator("#evidence").get_by_role("link", name="打开原文")).to_have_attribute("href", url + "#page=1")
+        if index >= 2:
+            expect(page.locator("#evidence").get_by_role("link", name="打开原文")).to_have_attribute("href", url + "#page=1")
+        else:
+            expect(page.locator("#evidence")).to_contain_text("PDF 第 1 页")
+            page.get_by_role("button", name="查看导入正文").click()
+            expect(page.locator("dialog details[open] .pasted-text")).to_contain_text("国泰君安")
+            page.get_by_role("button", name="查看时间线").click()
     page.locator("#demo").click()
     expect(page.locator(".headline")).to_contain_text("已披露预案")
     page.locator("#demo").click()

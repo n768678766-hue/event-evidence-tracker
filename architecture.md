@@ -3,7 +3,7 @@
 ```text
 官方 PDF → 核对后的短摘录与页码（src/data.js）→ 事件引擎（src/engine.js）
 浏览器文件预览或粘贴文本 → /api/analyze → DeepSeek → 校验 JSON → 引句定位 → 待核验材料
-待核验材料 → 人工核对官方链接、日期和事实引句 → 事件引擎（人工核验记录）
+待核验材料 → 人工核对公告出处、日期和事实引句 → 事件引擎（人工核验记录）
 事件引擎 → 当前结论、时间线、关系、站内提醒 → 浏览器单页（src/web）
 本机 Node 服务 / Sites Worker → 共享 HTTP 处理入口（src/server）
 Netlify 公网页面 → Netlify Functions → Sites Worker → DeepSeek
