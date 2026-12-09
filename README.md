@@ -2,9 +2,9 @@
 
 面向跟踪上市公司交易的研究员。打开事件时先看最新状态和状态变化，再从结论定位公告引句、来源与 PDF 页码。历史版本用来回看当时可获得的证据。
 
-[完整演示](https://event-evidence-tracker.sunsetpiece64.chatgpt.site) · [备用公告回放](https://n768678766-hue.github.io/event-evidence-tracker/) · [源码仓库](https://github.com/n768678766-hue/event-evidence-tracker) · [86 秒操作视频](https://github.com/n768678766-hue/event-evidence-tracker/releases/download/v1.0.0/event-evidence-tracker-demo.mp4) · [公告验收表](docs/source-review.md) · [测试说明](docs/testing.md) · [AI 使用与验证](docs/ai-verification.md)
+[完整公网演示](https://event-evidence-tracker-9a3374.netlify.app/) · [备用公告回放](https://n768678766-hue.github.io/event-evidence-tracker/) · [源码仓库](https://github.com/n768678766-hue/event-evidence-tracker) · [86 秒操作视频](https://github.com/n768678766-hue/event-evidence-tracker/releases/download/v1.0.0/event-evidence-tracker-demo.mp4) · [公告验收表](docs/source-review.md) · [测试说明](docs/testing.md) · [AI 使用与验证](docs/ai-verification.md)
 
-原演示域名无法连接时，可通过 GitHub Pages 继续操作公告导入、证据核对、提醒和重置。GitHub Pages 镜像提供公告回放，实时模型在完整演示上运行。
+Netlify 演示免登录，支持公告回放与 DeepSeek 实时分析。GitHub Pages 入口提供公告导入、证据核对、提醒和重置。
 
 ## 约 90 秒体验
 
@@ -40,7 +40,7 @@ MODEL_API_KEY=
 MODEL_HOURLY_LIMIT=20
 ```
 
-`npm start` 启动时重建 Worker 和静态资源。公网使用 Sites Worker ESM，密钥配置为站点运行时 secret。真实模型回归命令见 [AI 使用与验证](docs/ai-verification.md)。
+`npm start` 启动时重建 Worker 和静态资源。公网入口由 Netlify 托管，使用 `netlify.toml` 打包页面和两个云函数。云函数将模型请求转发到固定的 Sites Worker，DeepSeek 密钥保存在 Worker 的运行时 secret 中。真实模型回归命令见 [AI 使用与验证](docs/ai-verification.md)。
 
 ## 数据来源与首版边界
 
