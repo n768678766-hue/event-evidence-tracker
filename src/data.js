@@ -6,7 +6,8 @@ export const COMPANIES = {
 
 export const METHODS = { swap: '换股吸收合并', offer: '要约收购', other: '其他方式' }
 export const STAGES = {
-  planning: '筹划中', proposal: '已披露预案', terminated: '已终止', cancelled: '已取消',
+  planning: '筹划中', proposal: '已披露预案', approved: '已获监管批复', implemented: '换股实施完成',
+  terminated: '已终止', cancelled: '已取消',
   completed: '已完成', denied: '已否认', expired: '已失效', conflict: '待核验',
 }
 export const KINDS = { fact: '披露事实', opinion: '公司判断', inference: '推测', rumor: '传闻' }

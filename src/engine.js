@@ -1,8 +1,10 @@
-import { COMPANIES, DOCUMENTS, INITIAL_IDS, STAGES } from './data.js'
+import { COMPANIES, DOCUMENTS, INITIAL_IDS, METHODS, STAGES } from './data.js'
 
 const forward = {
-  planning: new Set(['proposal', 'terminated', 'cancelled', 'completed', 'denied', 'expired']),
-  proposal: new Set(['terminated', 'cancelled', 'completed', 'denied', 'expired']),
+  planning: new Set(['proposal', 'approved', 'implemented', 'terminated', 'cancelled', 'completed', 'denied', 'expired']),
+  proposal: new Set(['approved', 'implemented', 'terminated', 'cancelled', 'completed', 'denied', 'expired']),
+  approved: new Set(['implemented', 'terminated', 'cancelled', 'completed', 'denied', 'expired']),
+  implemented: new Set(['completed']),
 }
 const keyFields = ['buyer', 'target', 'method', 'round']
 export const tradeKey = (trade) => keyFields.map((field) => trade[field]).join('/')
@@ -85,7 +87,7 @@ export function emptyState() {
   return { records: [], alerts: [], pending: [], updated: {} }
 }
 
-function appendOfficial(state, document, importedAt, notify) {
+function appendOfficial(state, document, importedAt, notify, updatedAt = importedAt) {
   if (state.records.some((record) => record.document.id === document.id)) {
     return { state, outcome: 'duplicate' }
   }
@@ -104,10 +106,10 @@ function appendOfficial(state, document, importedAt, notify) {
   const afterState = { ...state, records: [...state.records, { document, importedAt }] }
   const after = getEvents(afterState).find((event) => event.key === key)
   const changed = before?.stage !== after.stage || before?.current.document.id !== after.current.document.id
-  if (changed) afterState.updated = { ...state.updated, [key]: importedAt }
+  if (changed) afterState.updated = { ...state.updated, [key]: updatedAt }
   if (notify && changed) {
     afterState.alerts = [...state.alerts, {
-      key, id: document.id, at: importedAt,
+      key, id: document.id, at: updatedAt,
       before: before?.stage ?? null, after: after.stage,
     }]
   }
@@ -166,4 +168,69 @@ export function sameMaterial(saved, text, source) {
 export function addPending(state, item, pages = []) {
   if (state.pending.some((saved) => sameMaterial(saved, item.text, item.source))) return state
   return { ...state, pending: [{ ...item, trades: verifyExtraction(item, item.text, state, pages) }, ...state.pending] }
+}
+
+function reviewDate(value) {
+  if (!/^\d{4}(?:-\d{2}(?:-\d{2})?)?$/.test(value) || value.startsWith('0000')) return null
+  const complete = value.length === 4 ? value + '-01-01' : value.length === 7 ? value + '-01' : value
+  const date = new Date(complete + 'T00:00:00Z')
+  if (!Number.isFinite(+date) || date.toISOString().slice(0, 10) !== complete) return null
+  return { value, precision: { 4: 'year', 7: 'month', 10: 'day' }[value.length] }
+}
+
+export function reviewSourceUrl(value) {
+  try {
+    const url = new URL(value)
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return null
+    url.hash = ''
+    return url.href
+  } catch { return null }
+}
+
+export function reviewableClaim(material, claim) {
+  return claim?.kind === 'fact' && claim.anchored && verifyQuote(claim.quote, material.text) &&
+    (material.source?.format !== 'pdf' || (Number.isInteger(claim.page) && claim.page >= material.source.from && claim.page <= material.source.to))
+}
+
+export function reviewMaterial(state, id, review, at = new Date().toISOString()) {
+  const reject = (error) => ({ state, outcome: 'rejected', error })
+  const item = state.pending.find((pending) => pending.id === id)
+  if (!item || item.review) return reject('这份材料已核验或已清除。')
+  if (item.synthetic) return reject('虚构测试材料只用于测试。')
+  const extracted = item.trades[review.tradeIndex]
+  const claim = extracted?.claims[review.claimIndex]
+  if (!reviewableClaim(item, claim)) return reject('请选择能与原文匹配的事实引句；PDF 引句需有页码。')
+  const url = reviewSourceUrl(review.url)
+  const disclosed = reviewDate(review.disclosed)
+  const occurred = review.occurred ? reviewDate(review.occurred) : null
+  if (!url || !review.publisher || !disclosed || (review.occurred && !occurred)) {
+    return reject('请填写有效的公告链接、发布机构和日期。')
+  }
+  if (!review.confirmed || !Object.hasOwn(STAGES, review.stage) || review.stage === 'conflict') {
+    return reject('请选择事件阶段，并确认已核对公告原文。')
+  }
+  const existing = review.eventKey && getEvents(state).find((event) =>
+    event.key === review.eventKey && event.records[0].document.origin === 'reviewed')
+  if (review.eventKey && !existing) return reject('关联事件已变更，请重新选择。')
+  const trade = existing?.trade ?? { buyer: review.buyer, target: review.target, method: review.method, round: 'review:' + id }
+  if (!trade.buyer || !trade.target || trade.buyer === trade.target || !Object.hasOwn(METHODS, trade.method)) {
+    return reject('请填写不同的交易主体和标的，选择交易方式。')
+  }
+  if (existing?.records.some((record) => record.document.url === url)) return reject('这份来源已在该事件的时间线中。')
+  if (review.stage === 'implemented' && trade.method !== 'swap') return reject('请选择与交易方式相符的阶段。')
+  const stageText = review.summary || claim.summary
+  const page = item.source?.format === 'pdf' ? claim.page : null
+  const document = {
+    id: 'reviewed-' + id, origin: 'reviewed', title: review.title, publisher: review.publisher, number: review.number,
+    url, disclosed, occurred, trade, stage: review.stage,
+    stageEvidence: 'review', headline: stageText, reason: stageText, reviewedAt: at,
+    pages: { [page]: claim.quote }, claims: [{ id: 'review', page, kind: 'fact', quote: claim.quote, summary: stageText }],
+  }
+  const result = appendOfficial(state, document, item.importedAt, true, at)
+  if (result.outcome !== 'updated' && result.outcome !== 'history') return reject('证据校验失败，请检查核验内容。')
+  return {
+    ...result, documentId: document.id,
+    state: { ...result.state, pending: state.pending.map((pending) => pending.id === id
+      ? { ...pending, review: { key: result.key, documentId: document.id, at } } : pending) },
+  }
 }

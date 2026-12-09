@@ -102,10 +102,12 @@ def check(browser):
         choose()
         page.get_by_role("button", name="运行批量分析", exact=True).click()
         expect(batch_status).to_contain_text("已完成")
-        expect(page.locator(".batch-results").get_by_text("沿用已有结果", exact=True)).to_have_count(4)
+        expect(page.locator("[data-batch-file]")).to_have_count(4)
         assert len(responses) == 4
         expect(page.locator("#pending-count")).to_have_text("4")
         page.get_by_role("button", name="关闭", exact=True).click()
+        expect(page.locator(".batch-history button")).to_have_count(1)
+        expect(page.locator(".material-row")).to_have_count(0)
 
     page.locator("#reset").click()
     page.get_by_role("button", name="确认重置", exact=True).click()

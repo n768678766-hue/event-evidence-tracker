@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { DOCUMENTS, LIVE_SAMPLE, MERGER, OFFER } from '../src/data.js'
 import {
-  addPending, appendTestDocument, emptyState, getEvents, importReplay, newDemo, tradeKey, verifyQuote,
+  addPending, appendTestDocument, emptyState, getEvents, importReplay, newDemo, reviewMaterial, tradeKey, verifyQuote,
 } from '../src/engine.js'
 
 const time = '2026-12-08T13:00:00.000Z'
@@ -110,4 +110,44 @@ test('未核验材料单独保存，标记虚构引句且不改变正式状态�
   assert.equal(addPending(saved, saved.pending[0]), saved)
   assert.equal(getEvents(saved)[0].stage, 'proposal')
   assert.equal(saved.alerts.length, 0)
+})
+
+test('人工核验新建事件并补入乱序公告，保留原始模型结果和来源时间', () => {
+  let state = emptyState()
+  const stages = ['planning', 'approved', 'proposal', 'implemented']
+  const dates = ['2025-09-06', '2025-11-08', '2025-10-12', '2026-01-18']
+  let eventKey
+  for (const [index, stage] of stages.entries()) {
+    const id = 'approved-source-' + index
+    const quote = '模拟公告原句：交易披露内容第 ' + index + ' 份。'
+    state = addPending(state, {
+      id, text: quote, importedAt: time, source: { name: id + '.pdf', format: 'pdf', from: 1, to: 1 },
+      trades: [{ buyer: '甲公司', target: '乙公司', method: 'swap', claims: [{ kind: 'fact', quote, summary: '有相应公告' }] }],
+    }, [{ number: 1, text: quote }])
+    const input = {
+      tradeIndex: 0, claimIndex: 0, title: '测试公告', publisher: '甲公司', confirmed: true,
+      url: 'https://example.com/notice-' + index + '.pdf',
+      buyer: '甲公司', target: '乙公司', method: 'swap', eventKey, stage,
+      occurred: index ? '' : '2025-09-05', disclosed: dates[index], summary: '人工选定的节点',
+    }
+    assert.equal(reviewMaterial(state, id, { ...input, url: 'javascript:alert(1)' }).outcome, 'rejected')
+    assert.equal(reviewMaterial(state, id, { ...input, occurred: '2025-02-29' }).outcome, 'rejected')
+    assert.equal(reviewMaterial(state, id, { ...input, claimIndex: 1 }).outcome, 'rejected')
+    assert.equal(reviewMaterial(state, id, { ...input, confirmed: false }).outcome, 'rejected')
+    const result = reviewMaterial(state, id, input, later)
+    assert.equal(result.outcome, index === 2 ? 'history' : 'updated')
+    assert.equal(reviewMaterial(result.state, id, input).state, result.state)
+    state = result.state
+    eventKey = result.key
+  }
+  const events = getEvents(state)
+  assert.equal(events.length, 1)
+  assert.equal(events[0].stage, 'implemented')
+  assert.deepEqual(events[0].versions.map((version) => version.document.stage), ['planning', 'proposal', 'approved', 'implemented'])
+  assert.equal(events[0].versions[0].document.occurred.value, '2025-09-05')
+  assert.equal(events[0].versions[0].document.claims[0].page, 1)
+  assert.equal(events[0].versions[0].importedAt, time)
+  assert.equal(events[0].versions[0].document.reviewedAt, later)
+  assert.equal(state.pending.at(-1).trades[0].occurred, undefined)
+  assert.equal(state.alerts.length, 3)
 })

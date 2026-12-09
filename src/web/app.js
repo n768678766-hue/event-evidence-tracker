@@ -1,5 +1,5 @@
 import { DOCUMENTS, KINDS, LIVE_SAMPLE, METHODS, STAGES } from './data.js'
-import { addPending, displayCompany, emptyState, getEvents, importReplay, newDemo, sameMaterial, timelineOrder, tradeKey } from './engine.js'
+import { addPending, displayCompany, emptyState, getEvents, importReplay, newDemo, reviewMaterial, reviewableClaim, reviewSourceUrl, sameMaterial, timelineOrder, tradeKey } from './engine.js'
 
 const storageKey = 'ma-evidence-workspace-v1'
 const maxBatchFiles = 6
@@ -28,7 +28,7 @@ const brief = (doc) => ({
 })[doc.id] || doc.title
 
 let state = restore()
-let selected = getEvents(state)[0]?.key
+let selected = workspaceEvents()[0]?.key
 let selectedVersion = null
 let selectedClaim = null
 let toastTimer
@@ -54,7 +54,7 @@ function restore() {
 }
 
 function save() {
-  try { localStorage.setItem(storageKey, JSON.stringify(state)) } catch {}
+  try { localStorage.setItem(storageKey, JSON.stringify(state)); return true } catch { return false }
 }
 
 function toast(text) {
@@ -64,11 +64,13 @@ function toast(text) {
   toastTimer = setTimeout(() => $('toast').classList.remove('visible'), 4600)
 }
 
-function openModal(heading, html) {
+function openModal(heading, html, tools = '') {
   $('modal-title').textContent = heading
+  $('modal-tools').innerHTML = tools
   delete $('modal-content').dataset.batch
   $('modal-content').innerHTML = html
   if (!modal.open) modal.showModal()
+  modal.scrollTop = 0
 }
 
 function closeModal() {
@@ -89,9 +91,10 @@ function showImport() {
 }
 
 function showAlerts() {
-  const events = getEvents(state)
-  openModal('站内提醒', state.alerts.length ? '<div class="import-list">' +
-    state.alerts.toReversed().map((alert) => {
+  const events = workspaceEvents()
+  const alerts = state.alerts.filter((alert) => events.some((event) => event.key === alert.key))
+  openModal('站内提醒', alerts.length ? '<div class="import-list">' +
+    alerts.toReversed().map((alert) => {
       const event = events.find((item) => item.key === alert.key)
       return '<button class="import-row alert-row" data-event="' + esc(alert.key) + '" data-version="' + esc(alert.id) + '">' +
         '<span><strong>' + esc(title(event.trade)) + '</strong><small>' + esc(stamp(alert.at)) + '（北京时间）</small></span>' +
@@ -129,17 +132,27 @@ function resetView() {
   runningBatch = null
   drafts = [blankDraft()]
   activeDraft = 0
-  selected = getEvents(state)[0]?.key
+  selected = workspaceEvents()[0]?.key
   selectedVersion = null
   selectedClaim = null
   closeModal()
+  $('modal-tools').replaceChildren()
   $('modal-content').replaceChildren()
+}
+
+function workspaceEvents(demo = state.demo) {
+  const origin = demo ? 'replay' : 'reviewed'
+  return getEvents({ records: state.records.filter((record) => record.document.origin === origin) })
 }
 
 function toggleDemo() {
   const demo = !state.demo
-  state = { ...state, ...(demo ? newDemo() : emptyState()), pending: state.pending, demo }
-  selected = getEvents(state)[0]?.key
+  if (demo && !workspaceEvents(true).length) {
+    const samples = newDemo()
+    state = { ...state, records: [...state.records, ...samples.records], updated: { ...state.updated, ...samples.updated } }
+  }
+  state = { ...state, demo }
+  selected = workspaceEvents()[0]?.key
   selectedVersion = null
   selectedClaim = null
   save()
@@ -151,29 +164,46 @@ function materialTitle(item) {
 }
 
 function materialRows() {
-  return '<div class="import-list">' + state.pending.map((item) =>
+  const batched = new Set(state.batches.flatMap((batch) => batch.files.map((file) => file.materialId)))
+  return '<div class="import-list">' + state.pending.filter((item) => !batched.has(item.id)).map((item) =>
     '<button class="import-row alert-row material-row" data-pending="' + esc(item.id) + '"><span><strong>' +
     esc(materialTitle(item)) + '</strong><small>' + esc(item.source?.format?.toUpperCase() || '粘贴正文') + ' · ' +
-    esc(stamp(item.importedAt)) + '</small></span>' + tag('待核验', 'past') + '</button>').join('') + '</div>'
+    esc(stamp(item.importedAt)) + '</small></span>' + reviewTag(item) + '</button>').join('') + '</div>'
+}
+
+function reviewTag(item) {
+  return item.review ? tag('已核验', 'replay') : tag('待核验', 'past')
+}
+
+function batchMaterialKey(ids) {
+  return ids.every(Boolean) ? ids.toSorted().join('/') : null
 }
 
 function batchRows() {
-  return state.batches.length ? '<h3 class="import-heading">批量分析记录</h3><div class="import-list batch-history">' + state.batches.map((batch) =>
-    '<button class="import-row alert-row material-row" data-batch="' + esc(batch.id) + '"><span><strong>' +
+  const collected = new Set()
+  const batches = state.batches.filter((batch) => {
+    const key = batchMaterialKey(batch.files.map((file) => file.materialId))
+    if (!key) return true
+    if (collected.has(key)) return false
+    collected.add(key)
+    return true
+  })
+  return batches.length ? '<h3 class="import-heading">批量分析记录</h3><div class="import-list batch-history">' + batches.map((batch) =>
+    '<button class="import-row alert-row batch-row" data-batch="' + esc(batch.id) + '"><span><strong>' +
     batch.files.length + ' 份材料</strong><small>' + esc(stamp(batch.at)) + '</small></span>' +
     tag(batchStatus(batch), 'past') + '</button>').join('') + '</div>' : ''
 }
 
 function render() {
-  const events = getEvents(state)
+  const events = workspaceEvents()
   const event = events.find((item) => item.key === selected) ?? events[0]
   $('demo').textContent = state.demo ? '退出演示' : '加载演示'
   $('replay-panel').hidden = !state.demo
   $('evidence').hidden = !event
   $('workspace').classList.toggle('no-event', !event)
   $('event-count').textContent = events.length
-  $('alert-count').textContent = state.alerts.length
-  $('pending-count').textContent = state.pending.length
+  $('alert-count').textContent = state.alerts.filter((alert) => events.some((event) => event.key === alert.key)).length
+  $('pending-count').textContent = state.pending.filter((item) => !item.review).length
   $('events').innerHTML = events.map((item) => {
     const active = item === event
     return '<button class="event-link' + (active ? ' active' : '') + '" data-event="' + esc(item.key) +
@@ -204,7 +234,7 @@ function render() {
   const linkedEvent = relation && events.find((item) => item.key === tradeKey(relation.trade))
   const involved = [event.trade.buyer, event.trade.target].map((ticker, i) =>
     '<div class="company"><span>' + (i ? '交易标的' : '交易主体') + '</span><strong>' +
-    esc(displayCompany(ticker)) + ' <small>' + esc(ticker) + '</small></strong></div>').join('')
+    esc(displayCompany(ticker)) + (displayCompany(ticker) !== ticker ? ' <small>' + esc(ticker) + '</small>' : '') + '</strong></div>').join('')
   const previous = prior ? '<div class="status-change"><span class="field-caption">本版变化</span>' +
     stageTag(prior.document.stage) + '<span aria-hidden="true">→</span>' + stageTag(displayStage) + '</div>' : ''
   $('event-content').innerHTML = '<article class="panel summary">' +
@@ -235,9 +265,9 @@ function render() {
 function renderEvidence(event, version) {
   const doc = version.document
   const claim = doc.claims.find((item) => item.id === selectedClaim) ?? doc.claims.find((item) => item.id === doc.stageEvidence)
-  const pageLabel = 'PDF 第 ' + claim.page + ' 页' + (claim.printed && claim.printed !== claim.page ? ' · 文内第 ' + claim.printed + ' 页' : '')
-  $('evidence').innerHTML = '<div class="evidence-head"><h2 id="evidence-heading">证据详情</h2>' + tag('公告回放', 'replay') + '</div>' +
-    '<div class="evidence-main"><div class="source-label">' + esc(doc.publisher) + ' · ' + esc(doc.number) +
+  const pageLabel = claim.page ? 'PDF 第 ' + claim.page + ' 页' + (claim.printed && claim.printed !== claim.page ? ' · 文内第 ' + claim.printed + ' 页' : '') : '正文引句'
+  $('evidence').innerHTML = '<div class="evidence-head"><h2 id="evidence-heading">证据详情</h2>' + tag(doc.reviewedAt ? '人工核验' : '公告回放', 'replay') + '</div>' +
+    '<div class="evidence-main"><div class="source-label">' + esc(doc.publisher) + (doc.number ? ' · ' + esc(doc.number) : '') +
     '</div><h3>' + esc(doc.title) + '</h3><div class="claim-tabs" aria-label="公告说法">' +
     doc.claims.map((item) => '<button data-claim="' + esc(item.id) + '" aria-pressed="' + (item.id === claim.id) + '">' +
       esc(claimLabels[item.id] || KINDS[item.kind]) + '</button>').join('') + '</div>' +
@@ -245,12 +275,13 @@ function renderEvidence(event, version) {
     '<strong>' + esc(claim.summary) + '</strong></div>' +
     '<blockquote>' + esc(claim.quote) + '</blockquote>' +
     '<div class="page-line"><span>' + esc(pageLabel) + '</span><a class="inline-link" target="_blank" rel="noopener noreferrer" href="' +
-    esc(doc.url) + '#page=' + claim.page + '">打开原文</a></div>' +
+    esc(doc.url) + (claim.page ? '#page=' + claim.page : '') + '">打开原文</a></div>' +
     '<div class="verified"><span aria-hidden="true">✓</span> 引句已与留存的原文片段匹配</div>' +
     '<dl class="dates"><div><dt>事件发生</dt><dd>' + dateLabel(claim.occurred ?? doc.occurred) +
     '</dd></div><div><dt>来源披露</dt><dd>' + dateLabel(doc.disclosed) +
     '</dd></div><div><dt>导入时间</dt><dd>' + esc(stamp(version.importedAt)) +
-    '</dd></div><div><dt>当前结论更新</dt><dd>' + esc(stamp(state.updated[event.key])) +
+    '</dd></div>' + (doc.reviewedAt ? '<div><dt>人工核验</dt><dd>' + esc(stamp(doc.reviewedAt)) + '</dd></div>' : '') +
+    '<div><dt>当前结论更新</dt><dd>' + esc(stamp(state.updated[event.key])) +
     '</dd></div></dl><p class="time-note">发生与披露沿用来源精度。导入与更新为北京时间。</p></div>'
 }
 
@@ -271,6 +302,10 @@ async function readDraft(file, from) {
 
 function usable(draft) {
   return !draft.readError && draft.text.trim().length >= 8 && draft.text.length <= 6000
+}
+
+function existingDraft(draft) {
+  return state.pending.find((item) => sameMaterial(item, draft.text.trim(), draft.source))
 }
 
 async function showAnalysis() {
@@ -496,6 +531,13 @@ function saveBatch(batch) {
 }
 
 async function submitBatch(entries) {
+  const previousKey = batchMaterialKey(entries.map((draft) => usable(draft) && existingDraft(draft)?.id))
+  const previous = previousKey && state.batches.find((batch) => batchMaterialKey(batch.files.map((file) => file.materialId)) === previousKey)
+  if (previous) {
+    showBatch(previous.id)
+    toast('已打开同一批次的分析记录。')
+    return
+  }
   const request = new AbortController()
   const resetAtSubmit = restore().resetId
   analysisRequest = request
@@ -544,13 +586,14 @@ function showBatch(id) {
   const running = runningBatch === id
   const files = batch.files.map((file) => ({ ...file, item: state.pending.find((item) => item.id === file.materialId) }))
   const ready = files.filter((file) => file.item).length
+  const reviewed = files.filter((file) => file.item?.review).length
   const handled = files.filter((file) => !['waiting', 'analyzing'].includes(file.status)).length
   files.sort((a, b) => {
     const date = (file) => file.item?.trades.find((trade) => trade.disclosed)?.disclosed.value ?? '9999'
     return date(a).localeCompare(date(b))
   })
   openModal('批量分析结果', '<div class="batch-summary" role="status" id="batch-status"><strong>' +
-    esc(batchStatus(batch)) + '</strong><span>已取得结果 ' + ready + ' / ' + files.length + ' 份' +
+    esc(batchStatus(batch)) + '</strong><span>已取得结果 ' + ready + ' / ' + files.length + ' 份 · 已核验 ' + reviewed + ' 份' +
     (running ? '，已处理 ' + handled + ' 份' : '') + '</span></div>' +
     '<p class="modal-intro">下方按披露日期对照已提取的说法，每份结果保留独立来源，均待核验。</p>' +
     '<div class="import-list batch-results">' + files.map((file) => {
@@ -562,7 +605,7 @@ function showBatch(id) {
           esc(claim.summary) + (claim.page ? '（PDF 第 ' + claim.page + ' 页）' : '') +
           (claim.anchored ? '' : '（引句未匹配）') + '</p>').join('') + '</div>').join('')
       return '<section class="batch-result" data-batch-file><div class="batch-result-head"><h3>' + esc(file.name) + '</h3>' +
-        tag(status, file.item ? 'replay' : 'past') + '</div>' +
+        '<div class="batch-tags">' + tag(status, file.item ? 'replay' : 'past') + (file.item ? reviewTag(file.item) : '') + '</div></div>' +
         (file.message ? '<p class="error">' + esc(file.message) + '</p>' : '') +
         (file.item ? (trades || '<p>模型未抽取到可识别的并购交易。</p>') + '<button class="text-button" data-pending="' +
           esc(file.item.id) + '" data-parent-batch="' + esc(id) + '">查看证据</button>' : '') + '</section>'
@@ -589,14 +632,134 @@ function showPending(id, parentBatch) {
         (claim.page ? ' ' + tag('PDF 第 ' + claim.page + ' 页', 'past') : '') +
         '<strong>' + esc(claim.summary) + '</strong><blockquote>' + esc(claim.quote) + '</blockquote></div>').join('') + '</section>'
   }).join('')
-  openModal('待核验材料', '<div class="analysis-tools"><div>' + tag('实时模型 · ' + opened.model, 'replay') + ' ' +
-    tag('待核验', 'past') + (opened.synthetic ? ' ' + tag('虚构测试材料', 'past') : '') +
-    '</div>' + (parentBatch ? '<button class="text-button" data-batch="' + esc(parentBatch) + '">返回批次</button>'
-      : '<button class="text-button" data-action="pending-list">返回清单</button>') + '</div>' +
+  const tools = '<div class="review-toolbar"><div class="review-tags">' + tag('实时模型 · ' + opened.model, 'replay') + ' ' +
+    reviewTag(opened) + (opened.synthetic ? ' ' + tag('虚构测试材料', 'past') : '') + '</div><div class="review-actions">' +
+    (opened.review ? '<button class="button" data-reviewed-event="' + esc(opened.id) + '">查看时间线</button>'
+      : '<button class="button primary" data-review="' + esc(opened.id) + '" data-parent-batch="' + esc(parentBatch) + '">人工核验</button>') +
+    (parentBatch ? '<button class="text-button" data-batch="' + esc(parentBatch) + '">返回批次</button>'
+      : '<button class="text-button" data-action="pending-list">返回清单</button>') + '</div></div>'
+  openModal(opened.review ? '已核验材料' : '待核验材料',
     (opened.source ? '<p class="material-source"><strong>' + esc(opened.source.name) + '</strong><br>' + esc(sourceRange(opened.source)) + '</p>' : '') +
-    '<p class="modal-intro">引句与提交的正文比较。材料出处和正式结论仍待核验，分析结果保存在此浏览器。</p>' +
+    '<p class="modal-intro">' + (opened.review ? '此材料经人工核验后写入当前浏览器的事件时间线。下方保留原始模型分析。'
+      : '引句与提交的正文比较。请核对公告出处、日期和原文页码，再写入时间线。') + '</p>' +
     (trades || '<p class="empty">模型未抽取到可识别的并购交易。</p>') +
-    '<details><summary>查看送审正文</summary><p class="pasted-text">' + esc(opened.text) + '</p></details>')
+    '<details><summary>查看分析正文</summary><p class="pasted-text">' + esc(opened.text) + '</p></details>', tools)
+}
+
+function showReview(id, parentBatch) {
+  const item = state.pending.find((material) => material.id === id)
+  if (!item || item.review) return
+  const events = workspaceEvents(false)
+  const back = '<button class="text-button" type="button" data-pending="' + esc(id) + '" data-parent-batch="' + esc(parentBatch) + '">返回证据</button>'
+  const eligible = item.trades.filter((trade) => trade.claims.some((claim) => reviewableClaim(item, claim)))
+  if (item.synthetic || !eligible.length) {
+    openModal('人工核验', '<p class="modal-intro">' + (item.synthetic ? '虚构测试材料只用于测试。'
+      : '此材料需要至少一条能定位到正文的披露事实。PDF 还需要对应原文页码。') + '</p><div class="dialog-actions">' + back + '</div>')
+    return
+  }
+  const options = (entries) => entries.map(([value, label]) => '<option value="' + esc(value) + '">' + esc(label) + '</option>').join('')
+  const select = (name, label, entries, placeholder) => '<label><span>' + label + '</span><select name="' + name + '" required>' +
+    (placeholder ? '<option value="">' + placeholder + '</option>' : '') + options(entries) + '</select></label>'
+  const input = (name, label, placeholder = '', required = true) => '<label><span>' + label + '</span><input name="' + name +
+    '" type="' + (name === 'url' ? 'url' : 'text') + '" maxlength="' + (name === 'url' ? '2048' : '180') +
+    '" placeholder="' + placeholder + '"' + (required ? ' required' : '') + '></label>'
+  openModal('核验并写入时间线', '<p class="modal-intro">' + esc(materialTitle(item)) + '</p>' +
+    '<form id="review-form" class="review-form" data-material="' + esc(id) + '" data-parent-batch="' + esc(parentBatch) + '">' +
+    select('tradeIndex', '核验的交易', eligible.map((trade) => [item.trades.indexOf(trade), title(trade)])) +
+    '<fieldset class="review-choice"><legend>写入方式</legend><label><input type="radio" name="action" value="new"' +
+    (events.length ? '' : ' checked') + '> 新建事件</label><label><input type="radio" name="action" value="link"' +
+    (events.length ? ' checked' : ' disabled') + '> 关联到已有事件</label></fieldset>' +
+    '<div id="review-existing">' + select('eventKey', '关联事件', events.map((event) => [event.key, title(event.trade) + ' · ' + (event.versions.length) + ' 条公告']), '选择已有事件') + '</div>' +
+    '<div id="review-parties" class="review-grid">' + input('buyer', '交易主体') + input('target', '交易标的') +
+    select('method', '交易方式', Object.entries(METHODS), '请选择') + '</div>' +
+    '<div class="review-grid">' + input('title', '公告标题') + input('publisher', '发布机构') + '</div>' +
+    input('url', '官方公告链接', 'https://…') + '<a id="review-original" class="inline-link" target="_blank" rel="noopener noreferrer" hidden>打开公告原文</a>' +
+    '<div class="review-grid">' + input('occurred', '事件发生日期', 'YYYY-MM-DD，可留空', false) + input('disclosed', '公告披露日期', 'YYYY-MM-DD') + '</div>' +
+    select('stage', '核验后的阶段', Object.entries(STAGES).filter(([key]) => key !== 'conflict'), '根据下方事实引句选择') +
+    select('claimIndex', '支持该阶段的事实引句', []) + '<blockquote id="review-quote"></blockquote>' +
+    input('summary', '时间线说明') +
+    '<label class="review-confirm"><input type="checkbox" name="confirmed" required> 我已对照官方原文，确认公告出处、日期和引句。</label>' +
+    '<div class="dialog-actions"><span id="review-error" class="form-error" role="alert"></span>' + back +
+    '<button class="button primary" type="submit">确认写入时间线</button></div></form>')
+  const form = $('review-form')
+  const field = (name) => form.elements.namedItem(name)
+  field('title').value = (item.source?.name || materialTitle(item)).replace(/\.(pdf|docx|txt)$/i, '')
+
+  function displayChoice() {
+    const linking = field('action').value === 'link'
+    $('review-existing').hidden = !linking
+    field('eventKey').disabled = !linking
+    $('review-parties').hidden = linking
+    for (const name of ['buyer', 'target', 'method']) field(name).disabled = linking
+  }
+  function displaySourceLink() {
+    const original = $('review-original')
+    const url = reviewSourceUrl(field('url').value.trim())
+    const claim = item.trades[field('tradeIndex').value]?.claims[field('claimIndex').value]
+    original.hidden = !url
+    if (url) original.href = url + (claim?.page ? '#page=' + claim.page : '')
+    else original.removeAttribute('href')
+  }
+  function displayClaim() {
+    const claim = item.trades[field('tradeIndex').value].claims[field('claimIndex').value]
+    $('review-quote').textContent = (claim.page ? 'PDF 第 ' + claim.page + ' 页\n' : '') + claim.quote
+    field('summary').value = claim.summary
+    displaySourceLink()
+  }
+  function displayTrade() {
+    const trade = item.trades[field('tradeIndex').value]
+    field('buyer').value = trade.buyer
+    field('target').value = trade.target
+    field('publisher').value = field('publisher').value || trade.buyer
+    field('method').value = Object.hasOwn(METHODS, trade.method) ? trade.method : ''
+    field('occurred').value = trade.occurred?.value ?? ''
+    field('disclosed').value = trade.disclosed?.value ?? ''
+    field('claimIndex').innerHTML = options(trade.claims.flatMap((claim, index) => reviewableClaim(item, claim)
+      ? [[index, (claim.page ? '第 ' + claim.page + ' 页 · ' : '') + claim.summary]] : []))
+    displayClaim()
+  }
+  form.addEventListener('change', (event) => {
+    if (event.target.name === 'action') displayChoice()
+    if (event.target.name === 'tradeIndex') displayTrade()
+    if (event.target.name === 'claimIndex') displayClaim()
+  })
+  field('url').addEventListener('input', displaySourceLink)
+  displayChoice()
+  displayTrade()
+}
+
+function submitReview(event) {
+  event.preventDefault()
+  const form = event.target
+  const values = Object.fromEntries(Array.from(new FormData(form), ([key, value]) => [key, value.trim()]))
+  const previous = state
+  const result = reviewMaterial(state, form.dataset.material, values)
+  if (result.error) { $('review-error').textContent = result.error; return }
+  state = { ...result.state, demo: false }
+  if (!save()) {
+    state = previous
+    $('review-error').textContent = '浏览器无法保存核验结果，请检查本地存储。'
+    return
+  }
+  selected = result.key
+  selectedVersion = result.outcome === 'history' ? result.documentId : null
+  selectedClaim = null
+  render()
+  if (form.dataset.parentBatch) showBatch(form.dataset.parentBatch)
+  else closeModal()
+  toast(result.outcome === 'history' ? '核验完成，已补入事件历史。' : '核验完成，已写入事件时间线。')
+}
+
+function openReviewedEvent(id) {
+  const review = state.pending.find((item) => item.id === id)?.review
+  if (!review) return
+  state = { ...state, demo: false }
+  selected = review.key
+  selectedVersion = review.documentId
+  selectedClaim = null
+  save()
+  closeModal()
+  render()
 }
 
 document.addEventListener('click', (event) => {
@@ -623,6 +786,8 @@ document.addEventListener('click', (event) => {
   }
   if (data.pending) showPending(data.pending, data.parentBatch)
   if (data.batch) showBatch(data.batch)
+  if (data.review) showReview(data.review, data.parentBatch)
+  if (data.reviewedEvent) openReviewedEvent(data.reviewedEvent)
   if (data.action === 'pending-list') showPending()
   if (data.action === 'analyze-material') void showAnalysis()
   if (data.action === 'close') closeModal()
@@ -636,6 +801,7 @@ document.addEventListener('click', (event) => {
 })
 document.addEventListener('submit', (event) => {
   if (event.target.id === 'analysis-form') void submitAnalysis(event)
+  if (event.target.id === 'review-form') submitReview(event)
 })
 $('import').addEventListener('click', showImport)
 $('demo').addEventListener('click', toggleDemo)
