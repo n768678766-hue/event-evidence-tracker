@@ -31,8 +31,7 @@ let selected = getEvents(state)[0].key
 let selectedVersion = null
 let selectedClaim = null
 let toastTimer
-let generation = 0
-let working = false
+let analysisRequest = null
 let lastDraft = ''
 
 function restore() {
@@ -65,7 +64,9 @@ function closeModal() {
 }
 
 function showImport() {
-  openModal('导入公告', '<p class="modal-intro">使用公开披露文件的人工复核摘录。导入后会核对原句、归并交易并计算状态。</p>' +
+  openModal('导入公告', '<div class="import-row"><div><strong>新公告或材料</strong><small>粘贴公开正文，分析结果进入待核验。</small></div>' +
+    '<button class="button primary" data-action="analyze-material">导入新公告或材料</button></div>' +
+    '<h3 class="import-heading">预置公告回放</h3>' +
     '<div class="import-list">' + DOCUMENTS.map((doc) => {
       const loaded = state.records.some((record) => record.document.id === doc.id)
       return '<div class="import-row"><div><strong>' + esc(doc.title) + '</strong><small>' +
@@ -105,8 +106,19 @@ function handleImport(id) {
 }
 
 function showReset() {
-  openModal('重置本次演示', '<p class="modal-intro">将恢复停牌公告和重组预案，并清空本浏览器导入的材料与提醒。</p>' +
+  openModal('重置本次演示', '<p class="modal-intro">将清空此浏览器的新增导入、待核验结果、草稿和提醒，并恢复到「已披露预案」。</p>' +
     '<div class="dialog-actions"><button class="button" data-action="close">返回</button><button class="button primary" data-action="reset">确认重置</button></div>')
+}
+
+function resetView() {
+  analysisRequest?.abort()
+  analysisRequest = null
+  lastDraft = ''
+  selected = getEvents(state)[0].key
+  selectedVersion = null
+  selectedClaim = null
+  closeModal()
+  $('modal-content').replaceChildren()
 }
 
 function render() {
@@ -190,31 +202,32 @@ function renderEvidence(event, version) {
 async function showAnalysis() {
   if (document.documentElement.dataset.mode === 'replay') {
     openModal('关于实时分析', '<p class="modal-intro">当前是公告回放镜像。请前往完整演示使用 DeepSeek 实时分析。</p>' +
-      '<div class="dialog-actions"><a class="button primary" href="https://event-evidence-tracker.sunsetpiece64.chatgpt.site/">打开完整演示</a></div>')
+      '<div class="dialog-actions"><a class="button primary" href="https://event-evidence-tracker-9a3374.netlify.app/">打开完整演示</a></div>')
     return
   }
-  openModal('粘贴分析', '<p class="modal-intro">模型会提取交易各方、方式和带原句的说法。提交内容会发给配置的模型服务，请只粘贴可公开材料。</p>' +
+  openModal('导入新公告或材料', '<p class="modal-intro">模型会提取交易各方、方式和原文引句，结果进入待核验。提交内容会发给模型服务，请粘贴可公开材料。</p>' +
     '<div class="analysis-tools"><span class="tag past" id="model-status">正在检查模型</span><button class="text-button" data-action="sample">填入虚构测试材料</button></div>' +
     '<form id="analysis-form"><label for="input-text">材料正文</label><textarea id="input-text" minlength="8" maxlength="6000" required placeholder="粘贴一段公告或报道…">' +
     esc(lastDraft) + '</textarea><div class="dialog-actions"><span id="analysis-error" role="alert"></span><button class="button primary" type="submit">运行实时分析</button></div></form>')
+  const input = $('input-text')
+  input.addEventListener('input', () => { lastDraft = input.value })
+  input.focus()
+  const modelStatus = $('model-status')
   try {
     const response = await fetch('/api/model')
     const config = await response.json()
-    const node = $('model-status')
-    if (node) node.textContent = config.configured ? '实时模型 · ' + config.model : '实时模型未配置'
+    modelStatus.textContent = config.configured ? '实时模型 · ' + config.model : '实时模型未配置'
   } catch {
-    const node = $('model-status')
-    if (node) node.textContent = '模型状态无法读取'
+    modelStatus.textContent = '模型状态无法读取'
   }
 }
 
 async function submitAnalysis(event) {
   event.preventDefault()
-  if (working) return
+  if (analysisRequest) return
   const text = $('input-text').value.trim()
   const error = $('analysis-error')
   const button = event.target.querySelector('[type=submit]')
-  const attempt = generation
   lastDraft = text
   const existing = state.pending.find((item) => normalized(item.text) === normalized(text))
   if (existing) {
@@ -222,7 +235,9 @@ async function submitAnalysis(event) {
     toast('这段材料已在待核验清单中。')
     return
   }
-  working = true
+  const request = new AbortController()
+  const resetAtSubmit = restore().resetId
+  analysisRequest = request
   error.textContent = ''
   button.disabled = true
   button.textContent = '分析中…'
@@ -231,10 +246,11 @@ async function submitAnalysis(event) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text }),
+      signal: request.signal,
     })
     const result = await response.json()
     if (!response.ok) throw new Error(result.error || '实时分析失败。')
-    if (attempt !== generation) return
+    if (analysisRequest !== request || restore().resetId !== resetAtSubmit) return
     const item = { ...result, id: crypto.randomUUID(), text, importedAt: new Date().toISOString(), synthetic: text.startsWith('【虚构测试材料】') }
     state = addPending(state, item)
     save()
@@ -242,9 +258,9 @@ async function submitAnalysis(event) {
     if (modal.open && $('analysis-form') === event.target) showPending(item.id)
     toast('实时提取已保存至待核验材料。')
   } catch (reason) {
-    if (attempt === generation) error.textContent = reason.message || '请求失败，请重试。'
+    if (analysisRequest === request) error.textContent = reason.message || '请求失败，请重试。'
   } finally {
-    working = false
+    if (analysisRequest === request) analysisRequest = null
     button.disabled = false
     button.textContent = '运行实时分析'
   }
@@ -301,18 +317,18 @@ document.addEventListener('click', (event) => {
   }
   if (data.pending) showPending(data.pending)
   if (data.action === 'pending-list') showPending()
+  if (data.action === 'analyze-material') void showAnalysis()
   if (data.action === 'close') closeModal()
-  if (data.action === 'sample') { $('input-text').value = LIVE_SAMPLE; $('input-text').focus() }
+  if (data.action === 'sample') {
+    lastDraft = LIVE_SAMPLE
+    $('input-text').value = lastDraft
+    $('input-text').focus()
+  }
   if (data.action === 'reset') {
-    generation++
-    lastDraft = ''
-    state = newDemo()
-    selected = getEvents(state)[0].key
-    selectedVersion = null
-    selectedClaim = null
+    state = { ...newDemo(), resetId: crypto.randomUUID() }
+    resetView()
     save()
     render()
-    closeModal()
     toast('已恢复演示初始状态。')
   }
 })
@@ -328,7 +344,12 @@ $('close').addEventListener('click', closeModal)
 modal.addEventListener('click', (event) => { if (event.target === modal) closeModal() })
 window.addEventListener('storage', (event) => {
   if (event.key !== storageKey) return
+  const lastReset = state.resetId
   state = restore()
+  if (state.resetId !== lastReset) {
+    resetView()
+    toast('已恢复演示初始状态。')
+  }
   render()
 })
 save()

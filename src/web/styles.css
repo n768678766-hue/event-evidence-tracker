@@ -138,6 +138,7 @@ dialog::backdrop { background: #152d38a3; }
 .icon-button { min-width: 36px; min-height: 36px; border: 1px solid var(--edge); background: #f7faf9; border-radius: 7px; font-size: 1.26rem; line-height: 1; }
 #modal-content { padding: 16px 18px 20px; }
 .modal-intro, .empty { color: var(--body); margin-bottom: 12px; }
+.import-heading { font-size: 1rem; margin: 16px 0 8px; }
 .import-list { display: grid; gap: 7px; }
 .import-row { display: flex; justify-content: space-between; text-align: left; align-items: center; gap: 9px; padding: 10px; border: 1px solid var(--edge); border-radius: 8px; background: white; }
 .import-row small { display: block; color: var(--muted); }

@@ -74,6 +74,10 @@ def play(browser):
                 page.wait_for_timeout(200)
         locator.click()
 
+    def open_material(target):
+        click(target.get_by_role("button", name="导入公告", exact=True))
+        click(target.get_by_role("button", name="导入新公告或材料", exact=True))
+
     caption("A 股并购事件证据时间线｜匿名访客打开后，主事件已披露预案", 8)
     click(page.get_by_role("button", name="2025-05-25", exact=False))
     expect(status).to_contain_text("筹划中")
@@ -114,7 +118,7 @@ def play(browser):
     caption("再次导入同一份公告，站内仍只有两条提醒", 6)
     click(page.get_by_role("button", name="关闭", exact=True))
 
-    click(page.get_by_role("button", name="粘贴分析", exact=True))
+    open_material(page)
     expect(page.locator("#model-status")).to_contain_text("deepseek-flash", timeout=12000)
     click(page.get_by_role("button", name="填入虚构测试材料"))
     caption("用虚构材料演示真正的 DeepSeek 实时提取", 5)
@@ -150,13 +154,39 @@ def play(browser):
     caption("实时模型逐条给出说法和引句；整份材料进入待核验", 12)
     click(page.get_by_role("button", name="关闭", exact=True))
 
+    peer = None
     if not args.record:
         page.reload(wait_until="networkidle")
         expect(page.locator("#event-count")).to_have_text("2")
         expect(page.locator("#pending-count")).to_have_text("1")
         expect(page.locator("#alert-count")).to_have_text("2")
+        peer = context.new_page()
+        peer.goto(args.url, wait_until="networkidle")
+        open_material(peer)
+        draft = "【虚构测试材料】东河科技拟以现金收购丰林软件，本段用于验证重置。"
+        peer.locator("#input-text").fill(draft)
+        click(peer.get_by_role("button", name="关闭", exact=True))
+        open_material(peer)
+        expect(peer.locator("#input-text")).to_have_value(draft)
+        held_routes = []
+        peer.route("**/api/analyze", lambda route: held_routes.append(route))
+        with peer.expect_request("**/api/analyze"):
+            click(peer.get_by_role("button", name="运行实时分析"))
     click(page.get_by_role("button", name="重置演示", exact=True))
-    click(page.get_by_role("button", name="确认重置", exact=True))
+    confirm = page.get_by_role("button", name="确认重置", exact=True)
+    if peer:
+        with peer.expect_event("requestfailed", predicate=lambda req: req.url.endswith("/api/analyze")):
+            click(confirm)
+        held_routes[0].abort()
+        expect(peer.locator(".headline")).to_contain_text("已披露预案")
+        expect(peer.locator("#pending-count")).to_have_text("0")
+        expect(peer.locator("dialog")).not_to_be_visible()
+        open_material(peer)
+        expect(peer.locator("#input-text")).to_have_value("")
+        peer.close()
+        page.reload(wait_until="networkidle")
+    else:
+        click(confirm)
     expect(status).to_contain_text("已披露预案")
     expect(page.locator("#event-count")).to_have_text("1")
     expect(page.locator("#alert-count")).to_have_text("0")
