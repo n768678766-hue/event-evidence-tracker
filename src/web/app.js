@@ -2,6 +2,7 @@ import { DOCUMENTS, KINDS, LIVE_SAMPLE, METHODS, STAGES } from './data.js'
 import { addPending, displayCompany, emptyState, getEvents, importReplay, newDemo, sameMaterial, timelineOrder, tradeKey } from './engine.js'
 
 const storageKey = 'ma-evidence-workspace-v1'
+const maxBatchFiles = 6
 const $ = (id) => document.getElementById(id)
 const modal = $('modal')
 const stages = { ...STAGES, unknown: '未建档' }
@@ -32,19 +33,20 @@ let selectedVersion = null
 let selectedClaim = null
 let toastTimer
 let analysisRequest = null
-let lastDraft = ''
-let draftFile = null
-let draftSource = null
+let runningBatch = null
+const blankDraft = () => ({ file: null, source: null, text: '', readError: '' })
+let drafts = [blankDraft()]
+let activeDraft = 0
 
 function blankWorkspace() {
-  return { ...emptyState(), workspaceVersion: 2, demo: false }
+  return { ...emptyState(), workspaceVersion: 2, demo: false, batches: [] }
 }
 
 function restore() {
   try {
     const stored = JSON.parse(localStorage.getItem(storageKey))
     if (Array.isArray(stored?.records) && Array.isArray(stored.pending) && Array.isArray(stored.alerts) && stored.updated) {
-      if (stored.workspaceVersion === 2) return stored
+      if (stored.workspaceVersion === 2) return { ...stored, batches: Array.isArray(stored.batches) ? stored.batches : [] }
       return { ...blankWorkspace(), pending: stored.pending, resetId: stored.resetId }
     }
   } catch {}
@@ -64,6 +66,7 @@ function toast(text) {
 
 function openModal(heading, html) {
   $('modal-title').textContent = heading
+  delete $('modal-content').dataset.batch
   $('modal-content').innerHTML = html
   if (!modal.open) modal.showModal()
 }
@@ -74,7 +77,7 @@ function closeModal() {
 
 function showImport() {
   if (!state.demo) return showAnalysis()
-  openModal('导入公告', '<div class="import-row"><div><strong>新公告或材料</strong><small>粘贴公开正文，分析结果进入待核验。</small></div>' +
+  openModal('导入公告', '<div class="import-row"><div><strong>新公告或材料</strong><small>选择一个或多个文件，也可以粘贴公开正文。</small></div>' +
     '<button class="button primary" data-action="analyze-material">导入新公告或材料</button></div>' +
     '<h3 class="import-heading">预置公告回放</h3>' +
     '<div class="import-list">' + DOCUMENTS.map((doc) => {
@@ -123,9 +126,9 @@ function showReset() {
 function resetView() {
   analysisRequest?.abort()
   analysisRequest = null
-  lastDraft = ''
-  draftFile = null
-  draftSource = null
+  runningBatch = null
+  drafts = [blankDraft()]
+  activeDraft = 0
   selected = getEvents(state)[0]?.key
   selectedVersion = null
   selectedClaim = null
@@ -154,6 +157,13 @@ function materialRows() {
     esc(stamp(item.importedAt)) + '</small></span>' + tag('待核验', 'past') + '</button>').join('') + '</div>'
 }
 
+function batchRows() {
+  return state.batches.length ? '<h3 class="import-heading">批量分析记录</h3><div class="import-list batch-history">' + state.batches.map((batch) =>
+    '<button class="import-row alert-row material-row" data-batch="' + esc(batch.id) + '"><span><strong>' +
+    batch.files.length + ' 份材料</strong><small>' + esc(stamp(batch.at)) + '</small></span>' +
+    tag(batchStatus(batch), 'past') + '</button>').join('') + '</div>' : ''
+}
+
 function render() {
   const events = getEvents(state)
   const event = events.find((item) => item.key === selected) ?? events[0]
@@ -179,8 +189,8 @@ function render() {
   if (!event) {
     $('evidence').replaceChildren()
     $('event-content').innerHTML = '<section class="panel library" aria-label="研究材料"><h2>研究材料</h2>' +
-      (state.pending.length ? materialRows() :
-        '<div class="library-empty"><h3>从一份公告开始</h3><p>选择 PDF、DOCX、TXT，或粘贴正文。分析后可在这里查看交易信息和原文引句。</p>' +
+      (state.pending.length || state.batches.length ? batchRows() + materialRows() :
+        '<div class="library-empty"><h3>从一份公告开始</h3><p>可一次选择多个 PDF、DOCX 或 TXT。分析后可在这里对照交易信息和原文引句。</p>' +
         '<button class="button primary" data-action="analyze-material">导入新公告或材料</button></div>') + '</section>'
     return
   }
@@ -250,97 +260,155 @@ function sourceRange(source) {
   return '第 ' + range + ' 页，共 ' + source.total + ' 页' + (source.partial ? '，末页仅提取部分正文' : '')
 }
 
+async function readDraft(file, from) {
+  const { readMaterial } = await import('./material.js')
+  const source = await readMaterial(file, from)
+  return {
+    file, source, text: source.text,
+    readError: source.text ? '' : '这部分没有可提取的文字。扫描件请先 OCR，或粘贴正文。',
+  }
+}
+
+function usable(draft) {
+  return !draft.readError && draft.text.trim().length >= 8 && draft.text.length <= 6000
+}
+
 async function showAnalysis() {
   if (document.documentElement.dataset.mode === 'replay') {
     openModal('关于实时分析', '<p class="modal-intro">当前是公告回放镜像。请前往完整演示使用 DeepSeek 实时分析。</p>' +
       '<div class="dialog-actions"><a class="button primary" href="https://event-evidence-tracker-9a3374.netlify.app/">打开完整演示</a></div>')
     return
   }
-  openModal('导入新公告或材料', '<p class="modal-intro">在浏览器中读取文件。点击运行后，预览中的正文会发送给 DeepSeek，结果进入待核验。</p>' +
+  if (runningBatch) return showBatch(runningBatch)
+  openModal('导入新公告或材料', '<p class="modal-intro">文件在浏览器中读取。运行分析时，每份预览正文分别发送给 DeepSeek，结果进入待核验。</p>' +
     '<div class="file-panel"><label for="material-file">选择公开公告或研究材料</label>' +
-    '<input id="material-file" type="file" accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain">' +
-    '<p class="file-hint">PDF、DOCX、UTF-8 TXT，单份最多 20 MB。</p>' +
-    '<p id="file-status" role="status"></p><div class="file-range" id="file-range" hidden><label for="material-start" id="material-start-label">起始页</label>' +
+    '<input id="material-file" type="file" multiple accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain">' +
+    '<p class="file-hint">PDF、DOCX、UTF-8 TXT，单份最多 20 MB，一次最多 ' + maxBatchFiles + ' 份。</p>' +
+    '<div id="batch-picker" hidden></div><p id="file-status" role="status"></p>' +
+    '<div class="file-range" id="file-range" hidden><label for="material-start" id="material-start-label">起始页</label>' +
     '<input id="material-start" type="number" min="1" step="1" value="1"><button class="button" id="read-range" type="button">读取片段</button></div></div>' +
-    '<div class="analysis-tools"><span class="tag past" id="model-status">正在检查模型</span><button class="text-button" data-action="sample">填入虚构测试材料</button></div>' +
-    '<form id="analysis-form"><label for="input-text">材料正文（可编辑，最多 6000 字符）</label><textarea id="input-text" minlength="8" maxlength="6000" required placeholder="选择文件预览，或直接粘贴正文…">' +
-    esc(lastDraft) + '</textarea><div class="dialog-actions"><span id="analysis-error" role="alert"></span><button class="button primary" type="submit">运行实时分析</button></div></form>')
+    '<div class="analysis-tools"><span class="tag past" id="model-status">正在检查模型</span><button class="text-button" id="fill-sample">填入虚构测试材料</button></div>' +
+    '<form id="analysis-form"><label for="input-text">材料正文（可编辑，最多 6000 字符）</label><textarea id="input-text" minlength="8" maxlength="6000" required placeholder="选择文件预览，或直接粘贴正文…"></textarea>' +
+    '<div class="dialog-actions"><span id="analysis-error" role="alert"></span><button class="button primary" type="submit">运行实时分析</button></div></form>')
   const input = $('input-text')
-  input.addEventListener('input', () => { lastDraft = input.value })
-  const modelStatus = $('model-status')
   const fileInput = $('material-file')
+  const modelStatus = $('model-status')
+  const picker = $('batch-picker')
   const fileStatus = $('file-status')
-  const fileRange = $('file-range')
+  const range = $('file-range')
   const start = $('material-start')
   const startLabel = $('material-start-label')
   const readButton = $('read-range')
+  const sample = $('fill-sample')
   const submit = $('analysis-form').querySelector('[type=submit]')
-  let reading = 0
+  let reading = false
 
-  function displaySource() {
-    fileStatus.textContent = draftSource ? draftSource.name + ' · ' + sourceRange(draftSource) : ''
-    fileRange.hidden = !draftFile || !draftSource || draftSource.total <= 1
-    if (draftSource) {
-      start.value = draftSource.from
-      start.max = draftSource.total
-      startLabel.textContent = draftSource.format === 'pdf' ? '起始页' : '片段号'
-    }
+  function showMessage(message, error = false) {
+    fileStatus.textContent = message
+    fileStatus.classList.toggle('error', error)
   }
 
-  async function loadFile(file, from) {
-    const id = ++reading
-    const current = () => reading === id && fileInput.isConnected && modal.open
-    fileStatus.classList.remove('error')
-    fileStatus.textContent = '正在读取文件…'
-    submit.disabled = true
-    readButton.disabled = true
+  function displayQueue() {
+    const batch = drafts.length > 1
+    const ready = drafts.filter(usable).length
+    picker.hidden = !batch
+    picker.innerHTML = batch ? '<p class="file-hint">已选 ' + drafts.length + ' 份，' + ready + ' 份可分析。点击文件名切换预览。</p>' +
+      '<div class="batch-picks">' + drafts.map((draft, index) =>
+        '<button class="batch-pick" type="button" data-draft="' + index + '" aria-pressed="' + (index === activeDraft) + '"' + (reading ? ' disabled' : '') + '>' +
+        '<strong>' + esc(draft.file.name) + '</strong>' + tag(draft.readError === null ? '等待读取' : usable(draft) ? '可分析' : '需检查', 'past') + '</button>').join('') + '</div>' : ''
+    fileInput.disabled = reading
+    input.disabled = reading
+    input.required = !batch
+    input.form.noValidate = batch
+    readButton.disabled = reading
+    sample.disabled = reading
+    submit.disabled = reading || (batch && !ready) || !!analysisRequest
+    submit.textContent = batch ? '运行批量分析' : '运行实时分析'
+  }
+
+  function displayDraft() {
+    const draft = drafts[activeDraft]
+    const source = draft.source
+    input.value = draft.text
+    showMessage(draft.readError || (source ? source.name + ' · ' + sourceRange(source) : ''), !!draft.readError)
+    range.hidden = !source || source.total <= 1
+    if (source) {
+      start.value = source.from
+      start.max = source.total
+      startLabel.textContent = source.format === 'pdf' ? '起始页' : '片段号'
+    }
+    displayQueue()
+  }
+
+  const attached = () => fileInput.isConnected && modal.open
+  async function loadFile(file, from, index = activeDraft) {
+    reading = true
+    showMessage('正在读取文件…')
+    displayQueue()
     try {
-      const { readMaterial } = await import('./material.js')
-      const source = await readMaterial(file, from)
-      if (!current()) return
-      draftFile = file
-      draftSource = source
-      lastDraft = source.text
-      input.value = lastDraft
-      displaySource()
-      if (!lastDraft) {
-        fileStatus.textContent += '。这部分没有可提取的文字。扫描件请先 OCR，或粘贴正文。'
-        fileStatus.classList.add('error')
-      }
+      const draft = await readDraft(file, from)
+      if (!attached()) return
+      drafts[index] = draft
+      displayDraft()
     } catch (error) {
-      if (!current()) return
-      displaySource()
-      fileStatus.textContent = error.message + (draftSource ? '。仍保留先前的预览。' : '')
-      fileStatus.classList.add('error')
+      if (attached()) showMessage(error.message + (drafts[index].source ? '。仍保留先前的预览。' : ''), true)
     } finally {
-      if (current()) {
-        submit.disabled = false
-        readButton.disabled = false
-      }
+      reading = false
+      if (attached()) displayQueue()
     }
   }
 
-  fileInput.addEventListener('change', () => {
-    const file = fileInput.files[0]
-    if (file) void loadFile(file, 1)
+  fileInput.addEventListener('change', async () => {
+    const files = Array.from(fileInput.files)
+    if (!files.length) return
+    if (files.length > maxBatchFiles) {
+      fileInput.value = ''
+      showMessage('单次最多选择 ' + maxBatchFiles + ' 份材料，请分批导入。', true)
+      return
+    }
+    if (files.length === 1) {
+      if (drafts.length > 1) { drafts = [blankDraft()]; activeDraft = 0; displayDraft() }
+      await loadFile(files[0], 1)
+      return
+    }
+    drafts = files.map((file) => ({ ...blankDraft(), file, readError: null }))
+    activeDraft = 0
+    reading = true
+    displayDraft()
+    for (const [index, file] of files.entries()) {
+      let draft
+      try { draft = await readDraft(file, 1) }
+      catch (error) { draft = { ...blankDraft(), file, readError: error.message } }
+      if (!attached()) return
+      drafts[index] = draft
+      displayDraft()
+    }
+    reading = false
+    displayDraft()
   })
-  readButton.addEventListener('click', () => {
-    if (draftFile && start.reportValidity()) void loadFile(draftFile, start.valueAsNumber)
-  })
-  $('modal-content').querySelector('[data-action="sample"]').addEventListener('click', () => {
-    reading++
-    draftFile = null
-    draftSource = null
-    fileInput.value = ''
-    fileStatus.classList.remove('error')
-    submit.disabled = false
-    readButton.disabled = false
-    displaySource()
-    lastDraft = LIVE_SAMPLE
-    input.value = lastDraft
+  picker.addEventListener('click', (event) => {
+    const row = event.target.closest('[data-draft]')
+    if (!row) return
+    activeDraft = Number(row.dataset.draft)
+    displayDraft()
     input.focus()
   })
-  displaySource()
+  input.addEventListener('input', () => {
+    drafts[activeDraft].text = input.value
+    if (drafts.length > 1) displayQueue()
+  })
+  readButton.addEventListener('click', () => {
+    const file = drafts[activeDraft].file
+    if (file && start.reportValidity()) void loadFile(file, start.valueAsNumber)
+  })
+  sample.addEventListener('click', () => {
+    drafts = [{ ...blankDraft(), text: LIVE_SAMPLE }]
+    activeDraft = 0
+    fileInput.value = ''
+    displayDraft()
+    input.focus()
+  })
+  displayDraft()
   try {
     const response = await fetch('/api/model')
     const config = await response.json()
@@ -350,24 +418,45 @@ async function showAnalysis() {
   }
 }
 
+function activeAnalysis(request, resetAtSubmit) {
+  return analysisRequest === request && restore().resetId === resetAtSubmit
+}
+
+async function analyzeDraft(draft, request, resetAtSubmit) {
+  const text = draft.text.trim()
+  const parsed = draft.source
+  const source = parsed && {
+    name: parsed.name, format: parsed.format, from: parsed.from,
+    to: parsed.to, total: parsed.total, partial: parsed.partial,
+  }
+  const findMaterial = () => state.pending.find((item) => sameMaterial(item, text, source))
+  const existing = findMaterial()
+  if (existing) return { id: existing.id, status: 'existing' }
+  const response = await fetch('/api/analyze', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }), signal: request.signal,
+  })
+  const result = await response.json()
+  if (!response.ok) throw new Error(result.error || '实时分析失败。')
+  if (!activeAnalysis(request, resetAtSubmit)) return null
+  const concurrent = findMaterial()
+  if (concurrent) return { id: concurrent.id, status: 'existing' }
+  const item = {
+    ...result, id: crypto.randomUUID(), text, source, importedAt: new Date().toISOString(),
+    synthetic: text.startsWith('【虚构测试材料】'),
+  }
+  state = addPending(state, item, parsed?.pages)
+  return { id: item.id, status: 'done' }
+}
+
 async function submitAnalysis(event) {
   event.preventDefault()
   if (analysisRequest) return
-  const text = $('input-text').value.trim()
+  if (drafts.length > 1) return submitBatch(drafts.map((draft) => ({ ...draft })))
+  const draft = drafts[0]
   const error = $('analysis-error')
+  if (!usable(draft) && !draft.text.trim()) { error.textContent = '请输入至少 8 字的材料正文。'; return }
   const button = event.target.querySelector('[type=submit]')
-  const pages = draftSource?.pages ?? []
-  const source = draftSource && {
-    name: draftSource.name, format: draftSource.format, from: draftSource.from,
-    to: draftSource.to, total: draftSource.total, partial: draftSource.partial,
-  }
-  lastDraft = text
-  const existing = state.pending.find((item) => sameMaterial(item, text, source))
-  if (existing) {
-    showPending(existing.id)
-    toast('这段材料已在待核验清单中。')
-    return
-  }
   const request = new AbortController()
   const resetAtSubmit = restore().resetId
   analysisRequest = request
@@ -375,34 +464,118 @@ async function submitAnalysis(event) {
   button.disabled = true
   button.textContent = '分析中…'
   try {
-    const response = await fetch('/api/analyze', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text }),
-      signal: request.signal,
-    })
-    const result = await response.json()
-    if (!response.ok) throw new Error(result.error || '实时分析失败。')
-    if (analysisRequest !== request || restore().resetId !== resetAtSubmit) return
-    const item = { ...result, id: crypto.randomUUID(), text, source, importedAt: new Date().toISOString(), synthetic: text.startsWith('【虚构测试材料】') }
-    state = addPending(state, item, pages)
+    const result = await analyzeDraft(draft, request, resetAtSubmit)
+    if (!result || !activeAnalysis(request, resetAtSubmit)) return
     save()
     render()
-    if (modal.open && $('analysis-form') === event.target) showPending(item.id)
-    toast('实时提取已保存至待核验材料。')
+    if (modal.open && $('analysis-form') === event.target) showPending(result.id)
+    toast(result.status === 'existing' ? '这段材料已在待核验清单中。' : '实时提取已保存至待核验材料。')
   } catch (reason) {
-    if (analysisRequest === request) error.textContent = reason.message || '请求失败，请重试。'
+    if (activeAnalysis(request, resetAtSubmit)) error.textContent = reason.message || '请求失败，请重试。'
   } finally {
     if (analysisRequest === request) analysisRequest = null
     button.disabled = false
     button.textContent = '运行实时分析'
   }
 }
+const batchFileLabels = {
+  waiting: '待分析', analyzing: '分析中', done: '已分析', existing: '沿用已有结果',
+  skipped: '未分析', failed: '分析失败',
+}
 
-function showPending(id) {
+function batchStatus(batch) {
+  if (runningBatch === batch.id) return '分析中'
+  return batch.files.every((file) => file.materialId) ? '已完成' : '有文件待处理'
+}
+
+function saveBatch(batch) {
+  state = { ...state, batches: [batch, ...state.batches.filter((item) => item.id !== batch.id)] }
+  save()
+  render()
+  if (modal.open && $('modal-content').dataset.batch === batch.id) showBatch(batch.id)
+}
+
+async function submitBatch(entries) {
+  const request = new AbortController()
+  const resetAtSubmit = restore().resetId
+  analysisRequest = request
+  const id = crypto.randomUUID()
+  runningBatch = id
+  let batch = {
+    id, at: new Date().toISOString(),
+    files: entries.map(({ file }) => ({ name: file.name, status: 'waiting' })),
+  }
+  const update = (index, fields) => {
+    batch = { ...batch, files: batch.files.with(index, { ...batch.files[index], ...fields }) }
+    saveBatch(batch)
+  }
+  saveBatch(batch)
+  showBatch(id)
+  try {
+    for (const [index, draft] of entries.entries()) {
+      if (!activeAnalysis(request, resetAtSubmit)) return
+      if (!usable(draft)) {
+        update(index, { status: 'skipped', message: draft.readError || '正文需为 8–6000 字符。' })
+        continue
+      }
+      update(index, { status: 'analyzing' })
+      try {
+        const result = await analyzeDraft(draft, request, resetAtSubmit)
+        if (!result || !activeAnalysis(request, resetAtSubmit)) return
+        update(index, { status: result.status, materialId: result.id })
+      } catch (error) {
+        if (!activeAnalysis(request, resetAtSubmit)) return
+        update(index, { status: 'failed', message: error.message || '请求失败，请重试。' })
+      }
+    }
+  } finally {
+    if (analysisRequest === request) {
+      const active = activeAnalysis(request, resetAtSubmit)
+      analysisRequest = null
+      runningBatch = null
+      if (active) saveBatch(batch)
+    }
+  }
+}
+
+function showBatch(id) {
+  const batch = state.batches.find((item) => item.id === id)
+  if (!batch) return
+  const running = runningBatch === id
+  const files = batch.files.map((file) => ({ ...file, item: state.pending.find((item) => item.id === file.materialId) }))
+  const ready = files.filter((file) => file.item).length
+  const handled = files.filter((file) => !['waiting', 'analyzing'].includes(file.status)).length
+  files.sort((a, b) => {
+    const date = (file) => file.item?.trades.find((trade) => trade.disclosed)?.disclosed.value ?? '9999'
+    return date(a).localeCompare(date(b))
+  })
+  openModal('批量分析结果', '<div class="batch-summary" role="status" id="batch-status"><strong>' +
+    esc(batchStatus(batch)) + '</strong><span>已取得结果 ' + ready + ' / ' + files.length + ' 份' +
+    (running ? '，已处理 ' + handled + ' 份' : '') + '</span></div>' +
+    '<p class="modal-intro">下方按披露日期对照已提取的说法，每份结果保留独立来源，均待核验。</p>' +
+    '<div class="import-list batch-results">' + files.map((file) => {
+      const status = !running && ['waiting', 'analyzing'].includes(file.status) ? '未完成' : batchFileLabels[file.status]
+      const trades = file.item?.trades.map((trade) => '<div class="batch-trade"><strong>' +
+        esc(trade.buyer || '主体未提及') + ' · ' + esc(trade.target || '标的未提及') + '</strong><p>发生 ' +
+        dateLabel(trade.occurred) + ' · 披露 ' + dateLabel(trade.disclosed) + '</p>' +
+        trade.claims.map((claim) => '<p class="batch-claim">' + tag(KINDS[claim.kind], 'past') + ' ' +
+          esc(claim.summary) + (claim.page ? '（PDF 第 ' + claim.page + ' 页）' : '') +
+          (claim.anchored ? '' : '（引句未匹配）') + '</p>').join('') + '</div>').join('')
+      return '<section class="batch-result" data-batch-file><div class="batch-result-head"><h3>' + esc(file.name) + '</h3>' +
+        tag(status, file.item ? 'replay' : 'past') + '</div>' +
+        (file.message ? '<p class="error">' + esc(file.message) + '</p>' : '') +
+        (file.item ? (trades || '<p>模型未抽取到可识别的并购交易。</p>') + '<button class="text-button" data-pending="' +
+          esc(file.item.id) + '" data-parent-batch="' + esc(id) + '">查看证据</button>' : '') + '</section>'
+    }).join('') + '</div>' +
+    (!running && ready < files.length ? '<div class="dialog-actions"><button class="button" data-action="analyze-material">返回导入</button></div>' : ''))
+  $('modal-content').dataset.batch = id
+}
+
+function showPending(id, parentBatch) {
   const opened = state.pending.find((item) => item.id === id)
   if (!opened) {
-    openModal('待核验材料', state.pending.length ? materialRows() : '<p class="empty">导入并分析的材料会留在这里，等待核验出处。</p>')
+    openModal('待核验材料', state.pending.length || state.batches.length ? batchRows() + materialRows()
+      : '<p class="empty">导入并分析的材料会留在这里，等待核验出处。</p>')
     return
   }
   const trades = opened.trades.map((trade) => {
@@ -418,7 +591,8 @@ function showPending(id) {
   }).join('')
   openModal('待核验材料', '<div class="analysis-tools"><div>' + tag('实时模型 · ' + opened.model, 'replay') + ' ' +
     tag('待核验', 'past') + (opened.synthetic ? ' ' + tag('虚构测试材料', 'past') : '') +
-    '</div><button class="text-button" data-action="pending-list">返回清单</button></div>' +
+    '</div>' + (parentBatch ? '<button class="text-button" data-batch="' + esc(parentBatch) + '">返回批次</button>'
+      : '<button class="text-button" data-action="pending-list">返回清单</button>') + '</div>' +
     (opened.source ? '<p class="material-source"><strong>' + esc(opened.source.name) + '</strong><br>' + esc(sourceRange(opened.source)) + '</p>' : '') +
     '<p class="modal-intro">引句与提交的正文比较。材料出处和正式结论仍待核验，分析结果保存在此浏览器。</p>' +
     (trades || '<p class="empty">模型未抽取到可识别的并购交易。</p>') +
@@ -447,7 +621,8 @@ document.addEventListener('click', (event) => {
     $('evidence').querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true })
     if (matchMedia('(max-width: 1050px)').matches) $('evidence').scrollIntoView({ block: 'start', behavior: 'smooth' })
   }
-  if (data.pending) showPending(data.pending)
+  if (data.pending) showPending(data.pending, data.parentBatch)
+  if (data.batch) showBatch(data.batch)
   if (data.action === 'pending-list') showPending()
   if (data.action === 'analyze-material') void showAnalysis()
   if (data.action === 'close') closeModal()
@@ -479,6 +654,7 @@ window.addEventListener('storage', (event) => {
     toast('已恢复空白工作台。')
   }
   render()
+  if (modal.open && $('modal-content').dataset.batch) showBatch($('modal-content').dataset.batch)
 })
 save()
 render()

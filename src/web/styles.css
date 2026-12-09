@@ -158,6 +158,19 @@ dialog::backdrop { background: #152d38a3; }
 #file-status.error { color: var(--red); }
 .file-range { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .file-range input { width: 5em; padding: 5px; border: 1px solid var(--edge); border-radius: 5px; }
+.batch-picks { display: grid; gap: 5px; margin-top: 5px; }
+.batch-pick, .batch-summary, .batch-result-head { display: flex; justify-content: space-between; align-items: center; gap: 9px; }
+.batch-pick { width: 100%; padding: 6px 9px; border: 1px solid var(--edge); border-radius: 6px; background: white; text-align: left; }
+.batch-pick[aria-pressed="true"] { border-color: var(--accent); background: #eaf4f1; }
+.batch-pick strong, .batch-result h3 { overflow-wrap: anywhere; min-width: 0; font-size: .9rem; }
+.batch-pick .tag, .batch-result-head .tag { flex: none; }
+.batch-history { margin-bottom: 12px; }
+dialog:has(.batch-results) { width: min(780px, calc(100vw - 28px)); }
+.batch-summary { background: #eaf4f1; padding: 10px; border-radius: 8px; margin-bottom: 10px; }
+.batch-result { padding: 10px; border: 1px solid var(--edge); border-radius: 8px; }
+.batch-result p, .batch-trade { font-size: .88rem; margin: 5px 0; }
+.batch-result .error { color: var(--red); }
+.batch-claim { overflow-wrap: anywhere; }
 .material-source { overflow-wrap: anywhere; margin-bottom: 10px; font-size: .9rem; }
 .import-list { display: grid; gap: 7px; }
 .import-row { display: flex; justify-content: space-between; text-align: left; align-items: center; gap: 9px; padding: 10px; border: 1px solid var(--edge); border-radius: 8px; background: white; }

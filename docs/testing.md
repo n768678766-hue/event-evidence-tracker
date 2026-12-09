@@ -16,6 +16,8 @@
 | 公网转发 | 两个模型接口调用固定上游，拒绝跨站或超长的请求，返回可识别的上游错误 | 通过。模拟验证转发字段、请求限制和上游返回非 JSON 时的 502 |
 | 空白工作台与演示切换 | 首访零事件。案例通过按钮加载，退出演示后仍可查阅自己的材料。重置回到空白状态 | 通过。Netlify 匿名浏览器验证了案例隔离、刷新后保留材料，以及两标签页的草稿清空和请求中止 |
 | PDF 和 DOCX 导入 | 文件先在浏览器预览，PDF 可指定起始页，DOCX 提取段落和表格文字。解析失败时提示用户 | 通过。公网 PDF 两页夹具从第 2 页提取，4 条引句均定位于该页。DOCX 段落和表格进入预览，3 条模型引句均匹配。损坏 PDF 显示读取错误 |
+| 批量分析与对照 | 一次选择多份公告，逐份保存，统一对照并可查看单份 PDF 页码。刷新保留批次，重复分析沿用资料，重置清空 | 通过。公网一次导入 4 份国泰君安、海通证券换股合并的真实公告，4 份均取得 DeepSeek 实时结果。重新提交同一批未发出额外模型请求，仍保留 4 份材料 |
+| 批次部分失败 | 一份读取失败或模型失败时仍能继续并保存其余结果 | 通过。用 4 份 PDF 及 1 份损坏夹具模拟故障，得到 3 份结果、1 份读取失败及 1 份模型失败，刷新后仍可查看批次 |
 
 测试文件为 [事件与证据](../test/engine.test.js)、[模型接口](../test/api.test.js)和[公网转发](../test/vercel-relay.test.js)。真实调用结果见 [AI 使用与验证](ai-verification.md)。
 
@@ -35,3 +37,5 @@
 python scripts/create-import-fixtures.py
 python scripts/demo-browser.py https://event-evidence-tracker-9a3374.netlify.app/ --pdf temp/import-fixtures/fictional-acquisition.pdf --docx temp/import-fixtures/fictional-acquisition.docx
 ```
+
+批量回归由 `scripts/batch-browser.py` 执行，传入部署地址和四份国泰君安换股吸收合并海通证券的官方 PDF。可选 `--simulate-failure` 检查混合成功与失败，原始请求和输出保存在本机 `temp/`。四份公告从停牌进展、预案披露、证监会批复到换股实施，均保留独立引句和页码。批次对照中的提取结果保持待核验。
