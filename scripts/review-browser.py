@@ -18,6 +18,7 @@ parser.add_argument("url")
 parser.add_argument("files", nargs=4, type=Path)
 parser.add_argument("--audit", type=Path, default=Path("temp/batch-real.json"))
 parser.add_argument("--pending-state", type=Path, help="Resume a previously imported batch without reading the PDFs again.")
+parser.add_argument("--stage-review", action="store_true", help="Verify AI stage suggestions returned with the initial analysis.")
 parser.add_argument("--chromium", default=os.environ.get("DEMO_CHROMIUM"))
 args = parser.parse_args()
 saved = json.loads(args.audit.read_text(encoding="utf-8"))
@@ -61,6 +62,11 @@ def check(browser):
             page.get_by_role("button", name="运行批量分析", exact=True).click()
             expect(page.locator("#batch-status")).to_contain_text("已完成")
             expect(page.locator("#pending-count")).to_have_text("4")
+            if args.stage_review:
+                expect(page.locator(".batch-screen .tag")).to_have_text(
+                    ["筹划中", "已披露预案", "已获监管批复", "换股实施完成"]
+                )
+                expect(page.locator("#event-count")).to_have_text("0")
             page.get_by_role("button", name="关闭", exact=True).click()
         pending = page.evaluate("localStorage.getItem('ma-evidence-workspace-v1')")
         Path("temp/review-pending.json").write_text(pending, encoding="utf-8")
@@ -75,6 +81,10 @@ def check(browser):
     for index, (stage, occurred, disclosed, hint, url) in enumerate(CASES):
         row = page.locator("[data-batch-file]").filter(has_text=args.files[index].name)
         row.get_by_role("button", name="查看证据").click()
+        if args.stage_review:
+            screening = page.locator(".model-trade .review-ai")
+            expect(screening.get_by_role("heading", name="AI 初审")).to_be_visible()
+            expect(screening.locator("blockquote small")).to_have_text("PDF 第 1 页")
         review = page.get_by_role("button", name="人工核验", exact=True)
         toolbar = page.locator(".review-toolbar")
         expect(toolbar).to_contain_text("实时模型")
@@ -85,6 +95,15 @@ def check(browser):
         assert page.locator("dialog").evaluate("el => el.scrollTop") > 0
         assert abs(toolbar.bounding_box()["y"] - top) < 2
         review.click()
+        if args.stage_review:
+            call_count = len(calls)
+            expect(page.get_by_role("heading", name="人工复核")).to_be_visible()
+            expect(page.locator('[name="stage"]')).to_have_value("")
+            page.get_by_role("button", name="采用 AI 建议").click()
+            expect(page.locator('[name="stage"]')).to_have_value(stage)
+            expect(page.get_by_role("checkbox")).not_to_be_checked()
+            page.locator('[name="stage"]').select_option("terminated" if stage == "planning" else "planning")
+            assert len(calls) == call_count
         action = "新建事件" if index == 0 else "关联到已有事件"
         page.get_by_role("radio", name=action, exact=True).check()
         if index:
@@ -96,8 +115,9 @@ def check(browser):
         page.get_by_label("事件发生日期").fill(occurred if index else "2024-09-31")
         page.get_by_label("公告披露日期").fill(disclosed)
         page.locator('[name="stage"]').select_option(stage)
-        claim = page.locator('[name="claimIndex"] option').filter(has_text=hint).first
-        page.locator('[name="claimIndex"]').select_option(claim.get_attribute("value"))
+        if not args.stage_review:
+            claim = page.locator('[name="claimIndex"] option').filter(has_text=hint).first
+            page.locator('[name="claimIndex"]').select_option(claim.get_attribute("value"))
         if index >= 2:
             expect(page.get_by_role("link", name="打开公告原文")).to_have_attribute("href", url + "#page=1")
         else:

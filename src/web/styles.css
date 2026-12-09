@@ -181,6 +181,17 @@ dialog:has(.batch-results) { width: min(780px, calc(100vw - 28px)); }
 .review-form label > span, .review-form legend { font-weight: 650; font-size: .9rem; }
 .review-form input:not([type=checkbox], [type=radio]), .review-form select { width: 100%; min-width: 0; padding: 7px; border: 1px solid #b9cecb; border-radius: 6px; color: var(--ink); background: #fcfefd; }
 .review-form fieldset { padding: 8px 10px; border: 1px solid var(--edge); border-radius: 6px; }
+.review-stages, .review-ai, .review-human { display: grid; gap: 8px; }
+.review-ai { padding: 9px 10px; border-radius: 6px; background: #f0f7f4; }
+.model-trade .review-ai { margin-top: 9px; }
+.review-ai h4 { font-size: .96rem; }
+.review-human { margin-top: 5px; }
+.review-stages h3 { font-size: .96rem; }
+#stage-screening { display: grid; gap: 7px; justify-items: start; }
+#stage-screening p, .screen-heading { font-size: .9rem; }
+.screen-heading { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.review-ai blockquote { overflow-wrap: anywhere; margin: 0; }
+.review-ai blockquote small { display: block; color: var(--muted); margin-bottom: 4px; }
 .review-form .review-choice { display: flex; gap: 12px; flex-wrap: wrap; }
 .review-form .review-choice label, .review-form .review-confirm { display: flex; align-items: baseline; gap: 5px; }
 #review-quote { white-space: pre-wrap; overflow-wrap: anywhere; }

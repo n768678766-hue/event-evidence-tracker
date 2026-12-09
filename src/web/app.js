@@ -1,5 +1,5 @@
 import { DOCUMENTS, KINDS, LIVE_SAMPLE, METHODS, STAGES } from './data.js'
-import { addPending, displayCompany, emptyState, getEvents, importReplay, newDemo, reviewMaterial, reviewableClaim, reviewSourceUrl, sameMaterial, timelineOrder, tradeKey } from './engine.js'
+import { addPending, displayCompany, emptyState, getEvents, importReplay, newDemo, normalized, reviewMaterial, reviewableClaim, reviewSourceUrl, sameMaterial, timelineOrder, tradeKey, verifyQuote } from './engine.js'
 
 const storageKey = 'ma-evidence-workspace-v1'
 const maxBatchFiles = 6
@@ -318,7 +318,7 @@ async function showAnalysis() {
     return
   }
   if (runningBatch) return showBatch(runningBatch)
-  openModal('导入新公告或材料', '<p class="modal-intro">文件在浏览器中读取。运行分析时，每份预览正文分别发送给 DeepSeek，结果进入待核验。</p>' +
+  openModal('导入新公告或材料', '<p class="modal-intro">运行分析时，DeepSeek 会逐份提取证据并给出阶段初审。结果保存后可进行人工复核。</p>' +
     '<div class="file-panel"><label for="material-file">选择公开公告或研究材料</label>' +
     '<input id="material-file" type="file" multiple accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain">' +
     '<p class="file-hint">PDF、DOCX、UTF-8 TXT，单份最多 20 MB，一次最多 ' + maxBatchFiles + ' 份。</p>' +
@@ -507,7 +507,7 @@ async function submitAnalysis(event) {
     save()
     render()
     if (modal.open && $('analysis-form') === event.target) showPending(result.id)
-    toast(result.status === 'existing' ? '这段材料已在待核验清单中。' : '实时提取已保存至待核验材料。')
+    toast(result.status === 'existing' ? '这段材料已在待核验清单中。' : '实时分析结果已保存，可查看证据和阶段初审。')
   } catch (reason) {
     if (activeAnalysis(request, resetAtSubmit)) error.textContent = reason.message || '请求失败，请重试。'
   } finally {
@@ -598,15 +598,19 @@ function showBatch(id) {
   openModal('批量分析结果', '<div class="batch-summary" role="status" id="batch-status"><strong>' +
     esc(batchStatus(batch)) + '</strong><span>已取得结果 ' + ready + ' / ' + files.length + ' 份 · 已核验 ' + reviewed + ' 份' +
     (running ? '，已处理 ' + handled + ' 份' : '') + '</span></div>' +
-    '<p class="modal-intro">下方按披露日期对照已提取的说法，每份结果保留独立来源，均待核验。</p>' +
+    '<p class="modal-intro">按披露日期查看每份材料的阶段初审和提取结果。点「查看证据」可核对原句和页码。</p>' +
     '<div class="import-list batch-results">' + files.map((file) => {
       const status = !running && ['waiting', 'analyzing'].includes(file.status) ? '未完成' : batchFileLabels[file.status]
-      const trades = file.item?.trades.map((trade) => '<div class="batch-trade"><strong>' +
+      const trades = file.item?.trades.map((trade, index) => {
+        const suggestion = savedScreening(file.item, index)
+        return '<div class="batch-trade"><strong>' +
         esc(trade.buyer || '主体未提及') + ' · ' + esc(trade.target || '标的未提及') + '</strong><p>发生 ' +
         dateLabel(trade.occurred) + ' · 披露 ' + dateLabel(trade.disclosed) + '</p>' +
+        '<p class="batch-screen">AI 初审 · ' + stageReviewLabel(suggestion) + '</p>' +
         trade.claims.map((claim) => '<p class="batch-claim">' + tag(KINDS[claim.kind], 'past') + ' ' +
           esc(claim.summary) + (claim.page ? '（PDF 第 ' + claim.page + ' 页）' : '') +
-          (claim.anchored ? '' : '（引句未匹配）') + '</p>').join('') + '</div>').join('')
+          (claim.anchored ? '' : '（引句未匹配）') + '</p>').join('') + '</div>'
+      }).join('')
       return '<section class="batch-result" data-batch-file><div class="batch-result-head"><h3>' + esc(file.name) + '</h3>' +
         '<div class="batch-tags">' + tag(status, file.item ? 'replay' : 'past') + (file.item ? reviewTag(file.item) : '') + '</div></div>' +
         (file.message ? '<p class="error">' + esc(file.message) + '</p>' : '') +
@@ -624,12 +628,13 @@ function showPending(id, parentBatch, previewText = false) {
       : '<p class="empty">导入并分析的材料会留在这里，等待核验出处。</p>')
     return
   }
-  const trades = opened.trades.map((trade) => {
+  const trades = opened.trades.map((trade, index) => {
     const candidate = trade.candidate && getEvents(state).find((item) => item.key === trade.candidate)
     return '<section class="model-trade"><h3>' + esc(trade.buyer || '主体未提及') + ' · ' +
       esc(trade.target || '标的未提及') + '</h3><p>' + esc(METHODS[trade.method] || '方式未提及') + ' · 发生 ' +
       dateLabel(trade.occurred) + ' · 披露 ' + dateLabel(trade.disclosed) + '</p>' +
       (candidate ? '<p>候选关联事件：' + esc(title(candidate.trade)) + '</p>' : '') +
+      '<section class="review-ai"><h4>AI 初审</h4>' + screeningDetails(savedScreening(opened, index)) + '</section>' +
       trade.claims.map((claim) => '<div class="model-claim">' + tag(KINDS[claim.kind], 'past') + ' ' +
         tag(claim.anchored ? '与提交正文匹配' : '引句未匹配', claim.anchored ? 'replay' : 'terminated') +
         (claim.page ? ' ' + tag('PDF 第 ' + claim.page + ' 页', 'past') : '') +
@@ -648,6 +653,50 @@ function showPending(id, parentBatch, previewText = false) {
       : '引句与提交的正文比较。请核对公告出处、日期和原文页码，再写入时间线。') + '</p>' +
     (previewText ? text : '') + (trades || '<p class="empty">模型未抽取到可识别的并购交易。</p>') +
     (previewText ? '' : text), tools)
+}
+
+function stageScreening(item, tradeIndex, screenedTrade = item.trades[tradeIndex], model = item.model) {
+  const decision = screenedTrade.stageReview
+  if (!decision) return null
+  const stage = decision.stage !== 'conflict' && Object.hasOwn(STAGES, decision.stage) ? decision.stage : 'unknown'
+  const quote = screenedTrade.claims[decision.claimIndex]?.quote
+  if (stage === 'unknown' || screenedTrade.claims[decision.claimIndex]?.kind !== 'fact' || !verifyQuote(quote, item.text)) {
+    return { stage: 'unknown', model, reason: decision.reason }
+  }
+  const claims = item.trades[tradeIndex].claims
+  const match = screenedTrade === item.trades[tradeIndex]
+    ? decision.claimIndex
+    : claims.findIndex((claim) => reviewableClaim(item, claim) &&
+      (verifyQuote(quote, claim.quote) || verifyQuote(claim.quote, quote)))
+  const page = verifyQuote(quote, claims[match]?.quote) ? claims[match].page : null
+  return { stage, model, reason: decision.reason, quote, claimIndex: reviewableClaim(item, claims[match]) ? match : -1, page }
+}
+
+function savedScreening(item, index) {
+  return item.stageScreenings?.[index] ?? stageScreening(item, index)
+}
+
+function stageReviewLabel(suggestion) {
+  if (!suggestion) return tag('暂无阶段建议', 'past')
+  return suggestion.stage === 'unknown' ? tag('证据不足', 'past') : tag(STAGES[suggestion.stage], 'replay')
+}
+
+function screeningDetails(suggestion) {
+  if (!suggestion) return '<p>暂无阶段建议。</p>'
+  return '<div class="screen-heading">' + stageReviewLabel(suggestion) + '<span>' + esc(suggestion.model) +
+    '</span></div><p>' + esc(suggestion.reason) + '</p>' +
+    (suggestion.quote ? '<blockquote>' + (suggestion.page ? '<small>PDF 第 ' + suggestion.page + ' 页</small>' : '') +
+      esc(suggestion.quote) + '</blockquote>' : '')
+}
+
+function matchingScreenedTrade(trade, candidates) {
+  const company = (name) => normalized(name).normalize('NFKC').replace(/(?:股份有限公司|有限责任公司|有限公司)$/u, '').replace(/证券$/u, '')
+  const buyer = company(trade.buyer)
+  const target = company(trade.target)
+  if (!buyer || !target) return null
+  const matches = candidates.filter((candidate) => company(candidate.buyer) === buyer && company(candidate.target) === target &&
+    (candidate.method === trade.method || trade.method === 'unknown' || candidate.method === 'unknown'))
+  return matches.length === 1 ? matches[0] : null
 }
 
 function showReview(id, parentBatch) {
@@ -679,14 +728,25 @@ function showReview(id, parentBatch) {
     '<div class="review-grid">' + input('title', '公告标题') + input('publisher', '发布机构') + '</div>' +
     input('url', '官方公告链接（选填）', 'https://…', false) + '<a id="review-original" class="inline-link" target="_blank" rel="noopener noreferrer" hidden>打开公告原文</a>' +
     '<div class="review-grid">' + input('occurred', '事件发生日期', 'YYYY-MM-DD，可留空', false) + input('disclosed', '公告披露日期', 'YYYY-MM-DD') + '</div>' +
-    select('stage', '核验后的阶段', Object.entries(STAGES).filter(([key]) => key !== 'conflict'), '根据下方事实引句选择') +
+    '<fieldset class="review-stages"><legend>核验后的阶段</legend>' +
+    '<section class="review-ai"><h3>AI 初审</h3><div id="stage-screening" aria-live="polite"></div></section>' +
+    '<section class="review-human"><h3>人工复核</h3>' +
+    select('stage', '最终确认阶段', Object.entries(STAGES).filter(([key]) => key !== 'conflict'), '请选择阶段') +
     select('claimIndex', '支持该阶段的事实引句', []) + '<blockquote id="review-quote"></blockquote>' +
-    input('summary', '时间线说明') +
+    input('summary', '时间线说明') + '</section></fieldset>' +
     '<label class="review-confirm"><input type="checkbox" name="confirmed" required> 我已对照官方原文，确认公告出处、日期和引句。</label>' +
     '<div class="dialog-actions"><span id="review-error" class="form-error" role="alert"></span>' + back +
     '<button class="button primary" type="submit">确认写入时间线</button></div></form>')
   const form = $('review-form')
   const field = (name) => form.elements.namedItem(name)
+  const screen = $('stage-screening')
+  let screening = false
+  let screenError = ''
+  const currentScreen = () => {
+    const index = Number(field('tradeIndex').value)
+    const saved = state.pending.find((material) => material.id === id) ?? item
+    return savedScreening(saved, index)
+  }
   field('title').value = (item.source?.name || materialTitle(item)).replace(/\.(pdf|docx|txt)$/i, '')
 
   function displayChoice() {
@@ -710,8 +770,49 @@ function showReview(id, parentBatch) {
     field('summary').value = claim.summary
     displaySourceLink()
   }
+  function displayScreen() {
+    if (screening) { screen.textContent = 'DeepSeek 正在初审…'; return }
+    const suggestion = currentScreen()
+    if (!suggestion) {
+      screen.innerHTML = '<p>' + esc(screenError || '这份材料还没有阶段建议。') + '</p>' +
+        '<button type="button" class="button" data-screen="run">补做 AI 初审</button>'
+      return
+    }
+    screen.innerHTML = screeningDetails(suggestion) + (suggestion.stage !== 'unknown'
+      ? '<button type="button" class="button" data-screen="adopt">采用 AI 建议</button>' : '')
+  }
+  async function runScreen() {
+    if (screening) return
+    const index = Number(field('tradeIndex').value)
+    const resetAt = restore().resetId
+    screening = true
+    screenError = ''
+    displayScreen()
+    try {
+      const response = await fetch('/api/analyze', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: item.text }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'AI 初审失败，请重试。')
+      const saved = state.pending.find((material) => material.id === id)
+      if (!saved || saved.review || restore().resetId !== resetAt) return
+      const match = matchingScreenedTrade(item.trades[index], result.trades)
+      const suggestion = match && stageScreening(item, index, match, result.model)
+      if (!suggestion) throw new Error('模型暂未返回这笔交易的阶段建议。你可以重试或直接人工复核。')
+      const previous = state
+      state = { ...state, pending: state.pending.map((material) => material.id === id
+        ? { ...material, stageScreenings: { ...material.stageScreenings, [index]: suggestion } } : material) }
+      if (!save()) { state = previous; throw new Error('浏览器无法保存阶段建议。') }
+    } catch (error) {
+      screenError = error.message || 'AI 初审失败，请重试。'
+    } finally {
+      screening = false
+      if (form.isConnected) displayScreen()
+    }
+  }
   function displayTrade() {
     const trade = item.trades[field('tradeIndex').value]
+    field('stage').value = ''
     field('buyer').value = trade.buyer
     field('target').value = trade.target
     field('publisher').value = field('publisher').value || trade.buyer
@@ -721,7 +822,22 @@ function showReview(id, parentBatch) {
     field('claimIndex').innerHTML = options(trade.claims.flatMap((claim, index) => reviewableClaim(item, claim)
       ? [[index, (claim.page ? '第 ' + claim.page + ' 页 · ' : '') + claim.summary]] : []))
     displayClaim()
+    displayScreen()
   }
+  screen.addEventListener('click', (event) => {
+    const action = event.target.closest('[data-screen]')?.dataset.screen
+    if (action === 'run') void runScreen()
+    if (action === 'adopt') {
+      const suggestion = currentScreen()
+      if (!suggestion || suggestion.stage === 'unknown') return
+      field('stage').value = suggestion.stage
+      if (suggestion.claimIndex >= 0) {
+        field('claimIndex').value = suggestion.claimIndex
+        displayClaim()
+      }
+      field('stage').focus()
+    }
+  })
   form.addEventListener('change', (event) => {
     if (event.target.name === 'action') displayChoice()
     if (event.target.name === 'tradeIndex') displayTrade()

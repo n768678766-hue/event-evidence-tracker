@@ -1,6 +1,6 @@
 # 测试说明
 
-2026-12-09（北京时间）。自动测试使用 Node.js 测试运行器。普通环境执行 `npm test`。项目所在受限 Windows 进程使用 `node --test --test-isolation=none`，避免测试运行器启动子进程被拦截。14 项通过。
+2026-12-09（北京时间）。自动测试使用 Node.js 测试运行器。普通环境执行 `npm test`。项目所在受限 Windows 进程使用 `node --test --test-isolation=none`，避免测试运行器启动子进程被拦截。15 项通过。
 
 | 验收场景 | 预期 | 实际结果 |
 | --- | --- | --- |
@@ -21,6 +21,7 @@
 | 人工核验 | 首份新建事件，三份后续公告关联同一事件。核验时可补日期并保留引句页码与官方链接 | 通过。用四份真实公告和保留的 DeepSeek 输出完成核验，生成一条四节点时间线。错误日期、未确认和非法链接被拒绝，晚到的资料可补入历史 |
 | 官方链接选填 | 同一事件可写入多份未填写链接的材料，节点可查看导入正文；有效链接仍打开对应 PDF 页 | 通过。浏览器用前两份留空、后两份填写的方式核验，并逐项检查时间线中的证据入口 |
 | 批次展示与核验入口 | 批次所含材料只在批次中展开，重复提交同组资料沿用原批次，详情工具栏滚动时保持可见 | 通过。主页和材料清单各展示一条批次入口，重分析沿用四份结果。滚动时人工核验、实时模型、状态和返回按钮保留在顶部 |
+| 实时分析同时给出 AI 初审 | 每份文件只分析一次，批次显示阶段，证据页有引句和页码。人工阶段可采用或覆盖建议，正式时间线在确认后生成 | 通过。公网单份流程发出一次真实 DeepSeek 请求。四份公开公告的真实 DeepSeek 结果用于本地和公网批量回归，重复提交和复核使用已保存结果。传闻和虚构引句在接口测试中被标为证据不足 |
 
 测试文件为 [事件与证据](../test/engine.test.js)、[模型接口](../test/api.test.js)和[公网转发](../test/vercel-relay.test.js)。真实调用结果见 [AI 使用与验证](ai-verification.md)。
 
@@ -41,6 +42,6 @@ python scripts/create-import-fixtures.py
 python scripts/demo-browser.py https://event-evidence-tracker-9a3374.netlify.app/ --pdf temp/import-fixtures/fictional-acquisition.pdf --docx temp/import-fixtures/fictional-acquisition.docx
 ```
 
-批量回归由 `scripts/batch-browser.py` 执行，传入部署地址和四份国泰君安换股吸收合并海通证券的官方 PDF。可选 `--simulate-failure` 检查混合成功与失败，原始请求和输出保存在本机 `temp/`。`scripts/review-browser.py` 使用同序原件和已保存的真实模型输出验证程序核验，不额外调用模型。
+批量回归由 `scripts/batch-browser.py` 执行，传入部署地址和四份国泰君安换股吸收合并海通证券的官方 PDF。可选 `--simulate-failure` 检查混合成功与失败，原始请求和输出保存在本机 `temp/`。`scripts/review-browser.py` 使用同序原件和已保存的真实模型输出验证程序核验。传入 `--stage-review --audit temp/stage-review-final.json` 可同时验证实时分析返回的阶段建议。
 
 2026-12-09 14:10，北京时间，本地从批量导入开始通过四份公告的核验。公网用已保存的待核验批次快照通过同一流程，包含补填日期、原文页码链接、固定工具栏、演示切换以及刷新保留。
