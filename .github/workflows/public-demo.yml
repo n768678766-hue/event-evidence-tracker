@@ -15,20 +15,22 @@ jobs:
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
+    env:
+      DEMO_URL: https://event-evidence-tracker-9a3374.netlify.app
     steps:
       - uses: actions/checkout@v4
       - name: Probe the public endpoint without credentials
         run: |
-          curl --fail-with-body --retry 2 --max-time 18 https://event-evidence-tracker.sunsetpiece64.chatgpt.site/api/model
+          curl --fail-with-body --retry 2 --max-time 18 "$DEMO_URL/api/model"
       - name: Check a real extraction from the public endpoint
         if: inputs.verify_formal_sample
-        run: node scripts/verify-live.mjs https://event-evidence-tracker.sunsetpiece64.chatgpt.site
+        run: node scripts/verify-live.mjs "$DEMO_URL"
       - name: Install the browser test driver
         run: python -m pip install playwright
       - name: Verify the anonymous recorded-demo path
         run: |
           mkdir -p temp
-          python scripts/demo-browser.py https://event-evidence-tracker.sunsetpiece64.chatgpt.site --chromium "$(command -v google-chrome)"
+          python scripts/demo-browser.py "$DEMO_URL" --chromium "$(command -v google-chrome)"
       - name: Store the public-sample model log and screen captures
         if: always()
         uses: actions/upload-artifact@v4

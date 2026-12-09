@@ -14,7 +14,8 @@
 | 投资建议边界 | 明确要求买卖建议的短请求在发给模型前拒绝 | 通过。接口返回 422 |
 | 日期与摘要 | 月精度不补到日、缺失披露保留为空、说法逐条呈现 | 通过。接口模拟覆盖事实、判断、推测和传闻 |
 | 公网转发 | 两个模型接口调用固定上游，拒绝跨站或超长的请求，返回可识别的上游错误 | 通过。模拟验证转发字段、请求限制和上游返回非 JSON 时的 502 |
-| 新公告导入及完整重置 | 从「导入公告」打开新材料表单。无关公司的材料进入待核验。重置后恢复预案，清空结果、草稿与提醒 | 通过。本地和 Netlify 生产入口均完成匿名 Chromium 真实分析及刷新回归。两标签页测试确认重置清空另一页草稿并中止该页挂起的分析请求 |
+| 空白工作台与演示切换 | 首访零事件。案例通过按钮加载，退出演示后仍可查阅自己的材料。重置回到空白状态 | 通过。Netlify 匿名浏览器验证了案例隔离、刷新后保留材料，以及两标签页的草稿清空和请求中止 |
+| PDF 和 DOCX 导入 | 文件先在浏览器预览，PDF 可指定起始页，DOCX 提取段落和表格文字。解析失败时提示用户 | 通过。公网 PDF 两页夹具从第 2 页提取，4 条引句均定位于该页。DOCX 段落和表格进入预览，3 条模型引句均匹配。损坏 PDF 显示读取错误 |
 
 测试文件为 [事件与证据](../test/engine.test.js)、[模型接口](../test/api.test.js)和[公网转发](../test/vercel-relay.test.js)。真实调用结果见 [AI 使用与验证](ai-verification.md)。
 
@@ -27,3 +28,10 @@
 2026-12-08，原演示域名在本机出现 TLS 握手失败后，使用本机匿名 Chromium 验证了 GitHub Pages 回放镜像。页面返回 HTTP 200。筹划快照、终止归并、证据页码、单独要约事件及依赖、重复导入去重和重置均通过。[备用公告回放](https://n768678766-hue.github.io/event-evidence-tracker/)
 
 2026-12-09 09:49，Netlify 生产部署公开后，从本机全新 Chromium 会话完整验收。初次访问遇到 TLS 握手失败或页面资源加载不全，随后复测通过。健康接口返回 HTTP 200，正式公告、证据页码、依赖关系、重复导入、真实 DeepSeek 请求、刷新保留和重置均通过，390 像素宽视口无水平溢出。[Netlify 公网演示](https://event-evidence-tracker-9a3374.netlify.app/)
+
+2026-12-09 10:24，使用两份不同公司的中文虚构材料复测新版生产站。完整流程通过，390 像素宽视口无水平溢出。文件通过真实选择控件导入，原文件保留在浏览器，只有提交的正文进入模型接口。另在本地从中科曙光公开终止公告第 3 页提取正文，并验证 UTF-8 TXT 导入和旧版研究记录迁移。复测脚本需要 Playwright。运行文件用例时，先用装有 `python-docx` 和 `reportlab` 的 Python 环境生成夹具，脚本也可接收 Chrome 可执行文件路径。
+
+```bash
+python scripts/create-import-fixtures.py
+python scripts/demo-browser.py https://event-evidence-tracker-9a3374.netlify.app/ --pdf temp/import-fixtures/fictional-acquisition.pdf --docx temp/import-fixtures/fictional-acquisition.docx
+```

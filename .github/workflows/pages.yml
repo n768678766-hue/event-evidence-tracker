@@ -8,6 +8,7 @@ on:
       - 'src/engine.js'
       - 'src/web/**'
       - 'scripts/build-pages.mjs'
+      - 'scripts/web-assets.mjs'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 

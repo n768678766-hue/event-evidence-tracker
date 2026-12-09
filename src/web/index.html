@@ -15,7 +15,10 @@
         <span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>
         <span>A 股并购事件证据时间线</span>
       </a>
-      <button class="text-button" id="reset" type="button">重置演示</button>
+      <div class="top-actions">
+        <button class="text-button" id="demo" type="button">加载演示</button>
+        <button class="text-button" id="reset" type="button">重置工作台</button>
+      </div>
     </div>
   </header>
   <main class="shell">
@@ -31,13 +34,13 @@
         <button class="button primary" id="import" type="button"><span aria-hidden="true">＋</span> 导入公告</button>
       </div>
     </section>
-    <div class="workspace">
+    <div class="workspace" id="workspace">
       <aside aria-label="事件与回放" class="left-column">
         <section class="panel side-panel">
           <div class="panel-title"><h2>追踪事件</h2><span class="count" id="event-count"></span></div>
           <div id="events"></div>
         </section>
-        <section class="panel side-panel replay-panel">
+        <section class="panel side-panel replay-panel" id="replay-panel" hidden>
           <div class="panel-title"><h2>公告回放</h2><span class="tag replay">示例</span></div>
           <div id="quick-imports"></div>
         </section>

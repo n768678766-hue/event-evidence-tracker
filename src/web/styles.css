@@ -139,6 +139,26 @@ dialog::backdrop { background: #152d38a3; }
 #modal-content { padding: 16px 18px 20px; }
 .modal-intro, .empty { color: var(--body); margin-bottom: 12px; }
 .import-heading { font-size: 1rem; margin: 16px 0 8px; }
+[hidden] { display: none !important; }
+.top-actions { display: flex; gap: 14px; align-items: center; }
+.workspace.no-event { grid-template-columns: minmax(178px, .72fr) minmax(0, 2.5fr); }
+.sidebar-empty { color: var(--muted); font-size: .88rem; padding: 10px 2px 2px; }
+.library { padding: 20px; }
+.library h2 { margin-bottom: 14px; }
+.library-empty { display: grid; justify-items: start; gap: 12px; border: 1px dashed var(--edge); border-radius: 10px; padding: clamp(20px, 5vw, 54px); background: #f7faf9; }
+.library-empty p, .file-hint { color: var(--muted); }
+.material-row > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.material-row .tag { flex: none; }
+.file-panel { display: grid; gap: 7px; margin-bottom: 15px; padding: 12px; border: 1px solid var(--edge); border-radius: 8px; background: #f7faf9; }
+.file-panel label { font-weight: 650; }
+.file-panel input[type="file"] { min-width: 0; max-width: 100%; }
+.file-panel input::file-selector-button { margin-right: 8px; padding: 6px 10px; background: white; color: var(--ink); border: 1px solid var(--edge); border-radius: 6px; cursor: pointer; }
+.file-hint, #file-status { font-size: .85rem; overflow-wrap: anywhere; }
+#file-status:empty { display: none; }
+#file-status.error { color: var(--red); }
+.file-range { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.file-range input { width: 5em; padding: 5px; border: 1px solid var(--edge); border-radius: 5px; }
+.material-source { overflow-wrap: anywhere; margin-bottom: 10px; font-size: .9rem; }
 .import-list { display: grid; gap: 7px; }
 .import-row { display: flex; justify-content: space-between; text-align: left; align-items: center; gap: 9px; padding: 10px; border: 1px solid var(--edge); border-radius: 8px; background: white; }
 .import-row small { display: block; color: var(--muted); }
@@ -165,6 +185,7 @@ details summary { cursor: pointer; font-weight: 650; }
 @media (max-width: 680px) {
   .top-inner, .shell { padding-left: 12px; padding-right: 12px; }
   .brand { font-size: .9rem; gap: 6px; }
+  .top-actions { gap: 7px; flex-wrap: wrap; justify-content: end; }
   .masthead { flex-direction: column; align-items: start; padding: 21px 0 16px; gap: 10px; }
   .workspace { display: flex; flex-direction: column; }
   .left-column, .event-column, .evidence { width: 100%; }

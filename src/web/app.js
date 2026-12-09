@@ -1,5 +1,5 @@
 import { DOCUMENTS, KINDS, LIVE_SAMPLE, METHODS, STAGES } from './data.js'
-import { addPending, displayCompany, getEvents, importReplay, newDemo, normalized, timelineOrder, tradeKey } from './engine.js'
+import { addPending, displayCompany, emptyState, getEvents, importReplay, newDemo, sameMaterial, timelineOrder, tradeKey } from './engine.js'
 
 const storageKey = 'ma-evidence-workspace-v1'
 const $ = (id) => document.getElementById(id)
@@ -27,19 +27,28 @@ const brief = (doc) => ({
 })[doc.id] || doc.title
 
 let state = restore()
-let selected = getEvents(state)[0].key
+let selected = getEvents(state)[0]?.key
 let selectedVersion = null
 let selectedClaim = null
 let toastTimer
 let analysisRequest = null
 let lastDraft = ''
+let draftFile = null
+let draftSource = null
+
+function blankWorkspace() {
+  return { ...emptyState(), workspaceVersion: 2, demo: false }
+}
 
 function restore() {
   try {
     const stored = JSON.parse(localStorage.getItem(storageKey))
-    if (stored?.records?.length && Array.isArray(stored.pending) && Array.isArray(stored.alerts) && stored.updated) return stored
+    if (Array.isArray(stored?.records) && Array.isArray(stored.pending) && Array.isArray(stored.alerts) && stored.updated) {
+      if (stored.workspaceVersion === 2) return stored
+      return { ...blankWorkspace(), pending: stored.pending, resetId: stored.resetId }
+    }
   } catch {}
-  return newDemo()
+  return blankWorkspace()
 }
 
 function save() {
@@ -64,6 +73,7 @@ function closeModal() {
 }
 
 function showImport() {
+  if (!state.demo) return showAnalysis()
   openModal('导入公告', '<div class="import-row"><div><strong>新公告或材料</strong><small>粘贴公开正文，分析结果进入待核验。</small></div>' +
     '<button class="button primary" data-action="analyze-material">导入新公告或材料</button></div>' +
     '<h3 class="import-heading">预置公告回放</h3>' +
@@ -106,7 +116,7 @@ function handleImport(id) {
 }
 
 function showReset() {
-  openModal('重置本次演示', '<p class="modal-intro">将清空此浏览器的新增导入、待核验结果、草稿和提醒，并恢复到「已披露预案」。</p>' +
+  openModal('重置工作台', '<p class="modal-intro">将清空此浏览器的已导入材料、分析结果、草稿和提醒，回到空白工作台。</p>' +
     '<div class="dialog-actions"><button class="button" data-action="close">返回</button><button class="button primary" data-action="reset">确认重置</button></div>')
 }
 
@@ -114,17 +124,43 @@ function resetView() {
   analysisRequest?.abort()
   analysisRequest = null
   lastDraft = ''
-  selected = getEvents(state)[0].key
+  draftFile = null
+  draftSource = null
+  selected = getEvents(state)[0]?.key
   selectedVersion = null
   selectedClaim = null
   closeModal()
   $('modal-content').replaceChildren()
 }
 
+function toggleDemo() {
+  const demo = !state.demo
+  state = { ...state, ...(demo ? newDemo() : emptyState()), pending: state.pending, demo }
+  selected = getEvents(state)[0]?.key
+  selectedVersion = null
+  selectedClaim = null
+  save()
+  render()
+}
+
+function materialTitle(item) {
+  return item.source?.name || item.text.slice(0, 58) + (item.text.length > 58 ? '…' : '')
+}
+
+function materialRows() {
+  return '<div class="import-list">' + state.pending.map((item) =>
+    '<button class="import-row alert-row material-row" data-pending="' + esc(item.id) + '"><span><strong>' +
+    esc(materialTitle(item)) + '</strong><small>' + esc(item.source?.format?.toUpperCase() || '粘贴正文') + ' · ' +
+    esc(stamp(item.importedAt)) + '</small></span>' + tag('待核验', 'past') + '</button>').join('') + '</div>'
+}
+
 function render() {
   const events = getEvents(state)
   const event = events.find((item) => item.key === selected) ?? events[0]
-  const viewed = event.versions.find((item) => item.document.id === selectedVersion) ?? event.current
+  $('demo').textContent = state.demo ? '退出演示' : '加载演示'
+  $('replay-panel').hidden = !state.demo
+  $('evidence').hidden = !event
+  $('workspace').classList.toggle('no-event', !event)
   $('event-count').textContent = events.length
   $('alert-count').textContent = state.alerts.length
   $('pending-count').textContent = state.pending.length
@@ -133,13 +169,22 @@ function render() {
     return '<button class="event-link' + (active ? ' active' : '') + '" data-event="' + esc(item.key) +
       '" aria-pressed="' + active + '"><strong>' + esc(title(item.trade)) + '</strong><span class="event-link-meta">' +
       esc(METHODS[item.trade.method]) + ' ' + stageTag(item.stage) + '</span></button>'
-  }).join('')
-  $('quick-imports').innerHTML = DOCUMENTS.slice(2).map((doc) => {
+  }).join('') || '<p class="sidebar-empty">暂无已核验事件</p>'
+  $('quick-imports').innerHTML = state.demo ? DOCUMENTS.slice(2).map((doc) => {
     const imported = state.records.some((record) => record.document.id === doc.id)
     return '<div class="replay-item"><div><strong>' + esc(brief(doc)) + '</strong><small>' +
       dateLabel(doc.disclosed) + '</small></div><button class="button replay-button" data-import="' + doc.id + '">' +
       (imported ? '再导入' : '导入') + '</button></div>'
-  }).join('')
+  }).join('') : ''
+  if (!event) {
+    $('evidence').replaceChildren()
+    $('event-content').innerHTML = '<section class="panel library" aria-label="研究材料"><h2>研究材料</h2>' +
+      (state.pending.length ? materialRows() :
+        '<div class="library-empty"><h3>从一份公告开始</h3><p>选择 PDF、DOCX、TXT，或粘贴正文。分析后可在这里查看交易信息和原文引句。</p>' +
+        '<button class="button primary" data-action="analyze-material">导入新公告或材料</button></div>') + '</section>'
+    return
+  }
+  const viewed = event.versions.find((item) => item.document.id === selectedVersion) ?? event.current
   const doc = viewed.document
   const current = viewed === event.current
   const displayStage = current ? event.stage : doc.stage
@@ -199,20 +244,103 @@ function renderEvidence(event, version) {
     '</dd></div></dl><p class="time-note">发生与披露沿用来源精度。导入与更新为北京时间。</p></div>'
 }
 
+function sourceRange(source) {
+  if (source.format !== 'pdf') return '片段 ' + source.from + ' / ' + source.total
+  const range = source.from === source.to ? source.from : source.from + '–' + source.to
+  return '第 ' + range + ' 页，共 ' + source.total + ' 页' + (source.partial ? '，末页仅提取部分正文' : '')
+}
+
 async function showAnalysis() {
   if (document.documentElement.dataset.mode === 'replay') {
     openModal('关于实时分析', '<p class="modal-intro">当前是公告回放镜像。请前往完整演示使用 DeepSeek 实时分析。</p>' +
       '<div class="dialog-actions"><a class="button primary" href="https://event-evidence-tracker-9a3374.netlify.app/">打开完整演示</a></div>')
     return
   }
-  openModal('导入新公告或材料', '<p class="modal-intro">模型会提取交易各方、方式和原文引句，结果进入待核验。提交内容会发给模型服务，请粘贴可公开材料。</p>' +
+  openModal('导入新公告或材料', '<p class="modal-intro">在浏览器中读取文件。点击运行后，预览中的正文会发送给 DeepSeek，结果进入待核验。</p>' +
+    '<div class="file-panel"><label for="material-file">选择公开公告或研究材料</label>' +
+    '<input id="material-file" type="file" accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain">' +
+    '<p class="file-hint">PDF、DOCX、UTF-8 TXT，单份最多 20 MB。</p>' +
+    '<p id="file-status" role="status"></p><div class="file-range" id="file-range" hidden><label for="material-start" id="material-start-label">起始页</label>' +
+    '<input id="material-start" type="number" min="1" step="1" value="1"><button class="button" id="read-range" type="button">读取片段</button></div></div>' +
     '<div class="analysis-tools"><span class="tag past" id="model-status">正在检查模型</span><button class="text-button" data-action="sample">填入虚构测试材料</button></div>' +
-    '<form id="analysis-form"><label for="input-text">材料正文</label><textarea id="input-text" minlength="8" maxlength="6000" required placeholder="粘贴一段公告或报道…">' +
+    '<form id="analysis-form"><label for="input-text">材料正文（可编辑，最多 6000 字符）</label><textarea id="input-text" minlength="8" maxlength="6000" required placeholder="选择文件预览，或直接粘贴正文…">' +
     esc(lastDraft) + '</textarea><div class="dialog-actions"><span id="analysis-error" role="alert"></span><button class="button primary" type="submit">运行实时分析</button></div></form>')
   const input = $('input-text')
   input.addEventListener('input', () => { lastDraft = input.value })
-  input.focus()
   const modelStatus = $('model-status')
+  const fileInput = $('material-file')
+  const fileStatus = $('file-status')
+  const fileRange = $('file-range')
+  const start = $('material-start')
+  const startLabel = $('material-start-label')
+  const readButton = $('read-range')
+  const submit = $('analysis-form').querySelector('[type=submit]')
+  let reading = 0
+
+  function displaySource() {
+    fileStatus.textContent = draftSource ? draftSource.name + ' · ' + sourceRange(draftSource) : ''
+    fileRange.hidden = !draftFile || !draftSource || draftSource.total <= 1
+    if (draftSource) {
+      start.value = draftSource.from
+      start.max = draftSource.total
+      startLabel.textContent = draftSource.format === 'pdf' ? '起始页' : '片段号'
+    }
+  }
+
+  async function loadFile(file, from) {
+    const id = ++reading
+    const current = () => reading === id && fileInput.isConnected && modal.open
+    fileStatus.classList.remove('error')
+    fileStatus.textContent = '正在读取文件…'
+    submit.disabled = true
+    readButton.disabled = true
+    try {
+      const { readMaterial } = await import('./material.js')
+      const source = await readMaterial(file, from)
+      if (!current()) return
+      draftFile = file
+      draftSource = source
+      lastDraft = source.text
+      input.value = lastDraft
+      displaySource()
+      if (!lastDraft) {
+        fileStatus.textContent += '。这部分没有可提取的文字。扫描件请先 OCR，或粘贴正文。'
+        fileStatus.classList.add('error')
+      }
+    } catch (error) {
+      if (!current()) return
+      displaySource()
+      fileStatus.textContent = error.message + (draftSource ? '。仍保留先前的预览。' : '')
+      fileStatus.classList.add('error')
+    } finally {
+      if (current()) {
+        submit.disabled = false
+        readButton.disabled = false
+      }
+    }
+  }
+
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files[0]
+    if (file) void loadFile(file, 1)
+  })
+  readButton.addEventListener('click', () => {
+    if (draftFile && start.reportValidity()) void loadFile(draftFile, start.valueAsNumber)
+  })
+  $('modal-content').querySelector('[data-action="sample"]').addEventListener('click', () => {
+    reading++
+    draftFile = null
+    draftSource = null
+    fileInput.value = ''
+    fileStatus.classList.remove('error')
+    submit.disabled = false
+    readButton.disabled = false
+    displaySource()
+    lastDraft = LIVE_SAMPLE
+    input.value = lastDraft
+    input.focus()
+  })
+  displaySource()
   try {
     const response = await fetch('/api/model')
     const config = await response.json()
@@ -228,8 +356,13 @@ async function submitAnalysis(event) {
   const text = $('input-text').value.trim()
   const error = $('analysis-error')
   const button = event.target.querySelector('[type=submit]')
+  const pages = draftSource?.pages ?? []
+  const source = draftSource && {
+    name: draftSource.name, format: draftSource.format, from: draftSource.from,
+    to: draftSource.to, total: draftSource.total, partial: draftSource.partial,
+  }
   lastDraft = text
-  const existing = state.pending.find((item) => normalized(item.text) === normalized(text))
+  const existing = state.pending.find((item) => sameMaterial(item, text, source))
   if (existing) {
     showPending(existing.id)
     toast('这段材料已在待核验清单中。')
@@ -251,8 +384,8 @@ async function submitAnalysis(event) {
     const result = await response.json()
     if (!response.ok) throw new Error(result.error || '实时分析失败。')
     if (analysisRequest !== request || restore().resetId !== resetAtSubmit) return
-    const item = { ...result, id: crypto.randomUUID(), text, importedAt: new Date().toISOString(), synthetic: text.startsWith('【虚构测试材料】') }
-    state = addPending(state, item)
+    const item = { ...result, id: crypto.randomUUID(), text, source, importedAt: new Date().toISOString(), synthetic: text.startsWith('【虚构测试材料】') }
+    state = addPending(state, item, pages)
     save()
     render()
     if (modal.open && $('analysis-form') === event.target) showPending(item.id)
@@ -269,11 +402,7 @@ async function submitAnalysis(event) {
 function showPending(id) {
   const opened = state.pending.find((item) => item.id === id)
   if (!opened) {
-    openModal('待核验材料', state.pending.length ? '<div class="import-list">' + state.pending.map((item) =>
-      '<button class="import-row alert-row" data-pending="' + esc(item.id) + '"><span><strong>' +
-      esc(item.text.slice(0, 42)) + (item.text.length > 42 ? '…' : '') + '</strong><small>实时模型 · ' +
-      esc(stamp(item.importedAt)) + '</small></span>' + tag('待核验', 'past') + '</button>').join('') + '</div>'
-      : '<p class="empty">粘贴分析后的材料会留在这里，等待核验出处。</p>')
+    openModal('待核验材料', state.pending.length ? materialRows() : '<p class="empty">导入并分析的材料会留在这里，等待核验出处。</p>')
     return
   }
   const trades = opened.trades.map((trade) => {
@@ -283,14 +412,17 @@ function showPending(id) {
       dateLabel(trade.occurred) + ' · 披露 ' + dateLabel(trade.disclosed) + '</p>' +
       (candidate ? '<p>候选关联事件：' + esc(title(candidate.trade)) + '</p>' : '') +
       trade.claims.map((claim) => '<div class="model-claim">' + tag(KINDS[claim.kind], 'past') + ' ' +
-        tag(claim.anchored ? '与粘贴原文匹配' : '引句未匹配', claim.anchored ? 'replay' : 'terminated') +
+        tag(claim.anchored ? '与提交正文匹配' : '引句未匹配', claim.anchored ? 'replay' : 'terminated') +
+        (claim.page ? ' ' + tag('PDF 第 ' + claim.page + ' 页', 'past') : '') +
         '<strong>' + esc(claim.summary) + '</strong><blockquote>' + esc(claim.quote) + '</blockquote></div>').join('') + '</section>'
   }).join('')
   openModal('待核验材料', '<div class="analysis-tools"><div>' + tag('实时模型 · ' + opened.model, 'replay') + ' ' +
     tag('待核验', 'past') + (opened.synthetic ? ' ' + tag('虚构测试材料', 'past') : '') +
-    '</div><button class="text-button" data-action="pending-list">返回清单</button></div><p class="modal-intro">当前仅核对粘贴文本，来源机构、披露页面和页码待核验。此结果保存在浏览器。</p>' +
+    '</div><button class="text-button" data-action="pending-list">返回清单</button></div>' +
+    (opened.source ? '<p class="material-source"><strong>' + esc(opened.source.name) + '</strong><br>' + esc(sourceRange(opened.source)) + '</p>' : '') +
+    '<p class="modal-intro">引句与提交的正文比较。材料出处和正式结论仍待核验，分析结果保存在此浏览器。</p>' +
     (trades || '<p class="empty">模型未抽取到可识别的并购交易。</p>') +
-    '<details><summary>查看粘贴原文</summary><p class="pasted-text">' + esc(opened.text) + '</p></details>')
+    '<details><summary>查看送审正文</summary><p class="pasted-text">' + esc(opened.text) + '</p></details>')
 }
 
 document.addEventListener('click', (event) => {
@@ -319,23 +451,19 @@ document.addEventListener('click', (event) => {
   if (data.action === 'pending-list') showPending()
   if (data.action === 'analyze-material') void showAnalysis()
   if (data.action === 'close') closeModal()
-  if (data.action === 'sample') {
-    lastDraft = LIVE_SAMPLE
-    $('input-text').value = lastDraft
-    $('input-text').focus()
-  }
   if (data.action === 'reset') {
-    state = { ...newDemo(), resetId: crypto.randomUUID() }
+    state = { ...blankWorkspace(), resetId: crypto.randomUUID() }
     resetView()
     save()
     render()
-    toast('已恢复演示初始状态。')
+    toast('已恢复空白工作台。')
   }
 })
 document.addEventListener('submit', (event) => {
   if (event.target.id === 'analysis-form') void submitAnalysis(event)
 })
 $('import').addEventListener('click', showImport)
+$('demo').addEventListener('click', toggleDemo)
 $('alerts').addEventListener('click', showAlerts)
 $('paste').addEventListener('click', showAnalysis)
 $('pending').addEventListener('click', () => showPending())
@@ -348,7 +476,7 @@ window.addEventListener('storage', (event) => {
   state = restore()
   if (state.resetId !== lastReset) {
     resetView()
-    toast('已恢复演示初始状态。')
+    toast('已恢复空白工作台。')
   }
   render()
 })

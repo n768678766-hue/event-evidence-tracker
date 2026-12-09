@@ -142,9 +142,13 @@ function identifyCompany(name) {
   })
 }
 
-export function verifyExtraction(result, text, state) {
+export function verifyExtraction(result, text, state, pages = []) {
   return result.trades.map((trade) => {
-    const claims = trade.claims.map((claim) => ({ ...claim, anchored: verifyQuote(claim.quote, text) }))
+    const claims = trade.claims.map((claim) => {
+      const anchored = verifyQuote(claim.quote, text)
+      const page = anchored && pages.find((item) => verifyQuote(claim.quote, item.text))
+      return { ...claim, anchored, ...(page ? { page: page.number } : {}) }
+    })
     const buyer = identifyCompany(trade.buyer)
     const target = identifyCompany(trade.target)
     const possible = buyer && target && claims.some((claim) => claim.anchored) &&
@@ -154,7 +158,12 @@ export function verifyExtraction(result, text, state) {
   })
 }
 
-export function addPending(state, item) {
-  if (state.pending.some((saved) => normalized(saved.text) === normalized(item.text))) return state
-  return { ...state, pending: [{ ...item, trades: verifyExtraction(item, item.text, state) }, ...state.pending] }
+export function sameMaterial(saved, text, source) {
+  return saved.source?.name === source?.name && saved.source?.from === source?.from &&
+    normalized(saved.text) === normalized(text)
+}
+
+export function addPending(state, item, pages = []) {
+  if (state.pending.some((saved) => sameMaterial(saved, item.text, item.source))) return state
+  return { ...state, pending: [{ ...item, trades: verifyExtraction(item, item.text, state, pages) }, ...state.pending] }
 }

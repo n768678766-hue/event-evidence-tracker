@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -13,6 +14,8 @@ parser = argparse.ArgumentParser()
 parser.add_argument("url")
 parser.add_argument("--record", action="store_true")
 parser.add_argument("--chromium", default=os.environ.get("DEMO_CHROMIUM"))
+parser.add_argument("--pdf", type=Path)
+parser.add_argument("--docx", type=Path)
 args = parser.parse_args()
 
 
@@ -32,7 +35,10 @@ def play(browser):
     response = page.goto(args.url, wait_until="networkidle")
     assert response and response.status == 200
     status = page.locator(".headline")
-    expect(status).to_contain_text("已披露预案")
+    expect(page.locator("#event-count")).to_have_text("0")
+    expect(page.locator("#pending-count")).to_have_text("0")
+    expect(page.get_by_role("heading", name="从一份公告开始")).to_be_visible()
+    expect(page.get_by_text("海光信息", exact=False)).to_have_count(0)
 
     def caption(text, seconds=0):
         if not args.record:
@@ -76,9 +82,40 @@ def play(browser):
 
     def open_material(target):
         click(target.get_by_role("button", name="导入公告", exact=True))
-        click(target.get_by_role("button", name="导入新公告或材料", exact=True))
+        entry = target.get_by_role("dialog").get_by_role("button", name="导入新公告或材料", exact=True)
+        if entry.is_visible():
+            click(entry)
+        expect(target.locator("#material-file")).to_be_visible()
 
-    caption("A 股并购事件证据时间线｜匿名访客打开后，主事件已披露预案", 8)
+    def analyze(expected_count, sample):
+        material = page.locator("#input-text").input_value()
+        attempted_at = datetime.now(timezone.utc).isoformat()
+        with page.expect_response(lambda res: res.url.endswith("/api/analyze"), timeout=35000) as waiting:
+            click(page.get_by_role("button", name="运行实时分析"))
+        response = waiting.value
+        result = response.json()
+        audit = {
+            "attemptedAt": attempted_at,
+            "environment": args.url,
+            "inputType": "虚构测试材料，" + sample,
+            "input": material,
+            ("result" if response.ok else "failure"): result,
+        }
+        if response.ok:
+            expect(page.locator("#pending-count")).to_have_text(str(expected_count))
+            audit["quoteChecks"] = page.evaluate(
+                """() => JSON.parse(localStorage.getItem('ma-evidence-workspace-v1')).pending[0].trades"""
+            )
+        with (ROOT / "docs" / "ai-run-log.jsonl").open("a", encoding="utf-8") as log:
+            log.write(json.dumps(audit, ensure_ascii=False) + "\n")
+        assert response.ok, response.text()
+        assert result["source"] == "live" and result["provider"] == "deepseek" and result["trades"]
+        return result
+
+    caption("首次访问为空白工作台，可以导入自己的材料", 5)
+    click(page.get_by_role("button", name="加载演示", exact=True))
+    expect(status).to_contain_text("已披露预案")
+    caption("加载演示，回看海光信息与中科曙光的并购证据", 4)
     click(page.get_by_role("button", name="2025-05-25", exact=False))
     expect(status).to_contain_text("筹划中")
     expect(page.locator("#evidence")).to_contain_text("PDF 第 3 页")
@@ -120,46 +157,59 @@ def play(browser):
 
     open_material(page)
     expect(page.locator("#model-status")).to_contain_text("deepseek-flash", timeout=12000)
-    click(page.get_by_role("button", name="填入虚构测试材料"))
-    caption("用虚构材料演示真正的 DeepSeek 实时提取", 5)
-    material = page.locator("#input-text").input_value()
-    attempted_at = datetime.now(timezone.utc).isoformat()
-    with page.expect_response(lambda res: res.url.endswith("/api/analyze"), timeout=35000) as waiting:
-        click(page.get_by_role("button", name="运行实时分析"))
-    model_response = waiting.value
-    result = model_response.json()
-    audit = {
-        "attemptedAt": attempted_at,
-        "environment": args.url,
-        "inputType": "虚构测试材料，浏览器录制" if args.record else "虚构测试材料，匿名浏览器验收",
-        "input": material,
-        ("result" if model_response.ok else "failure"): result,
-    }
-    if model_response.ok:
-        expect(page.locator("#pending-count")).to_have_text("1")
-        audit["quoteChecks"] = page.evaluate(
-            """() => JSON.parse(localStorage.getItem('ma-evidence-workspace-v1')).pending[0].trades"""
-        )
-    with (ROOT / "docs" / "ai-run-log.jsonl").open("a", encoding="utf-8") as log:
-        log.write(json.dumps(audit, ensure_ascii=False) + "\n")
-    assert model_response.ok, model_response.text()
-    assert result["source"] == "live" and result["provider"] == "deepseek" and result["trades"]
+    if args.pdf:
+        page.locator("#material-file").set_input_files(args.pdf)
+        expect(page.locator("#file-status")).to_contain_text(args.pdf.name, timeout=20000)
+        page.locator("#material-start").fill("2")
+        click(page.get_by_role("button", name="读取片段", exact=True))
+        expect(page.locator("#file-status")).to_contain_text("第 2 页，共 2 页", timeout=20000)
+        expect(page.locator("#input-text")).to_have_value(re.compile(r"乙\s*川\s*软\s*件"))
+    else:
+        click(page.get_by_role("button", name="填入虚构测试材料"))
+    caption("文件先在浏览器读取，提交正文后调用 DeepSeek", 5)
+    result = analyze(1, "PDF" if args.pdf else "粘贴正文")
     expect(page.locator("dialog")).to_contain_text("虚构测试材料")
     expect(page.locator("dialog")).to_contain_text("待核验")
     expect(page.locator("dialog")).to_contain_text("披露事实")
     expect(page.locator("dialog")).to_contain_text("公司判断")
     expect(page.locator("dialog")).to_contain_text("传闻")
+    if args.pdf:
+        expect(page.locator("dialog")).to_contain_text(args.pdf.name)
+        expect(page.locator("dialog")).to_contain_text("PDF 第 2 页")
     expect(page.locator("#pending-count")).to_have_text("1")
     expect(page.locator("#alert-count")).to_have_text("2")
     caption("实时模型逐条给出说法和引句；整份材料进入待核验", 12)
     click(page.get_by_role("button", name="关闭", exact=True))
-
     peer = None
+    pending_count = 1
     if not args.record:
         page.reload(wait_until="networkidle")
         expect(page.locator("#event-count")).to_have_text("2")
-        expect(page.locator("#pending-count")).to_have_text("1")
+        expect(page.locator("#pending-count")).to_have_text(str(pending_count))
         expect(page.locator("#alert-count")).to_have_text("2")
+        click(page.get_by_role("button", name="退出演示", exact=True))
+        expect(page.locator("#event-count")).to_have_text("0")
+        expect(page.get_by_role("region", name="研究材料").locator(".material-row")).to_have_count(pending_count)
+    if args.docx:
+        open_material(page)
+        page.locator("#material-file").set_input_files(args.docx)
+        expect(page.locator("#file-status")).to_contain_text(args.docx.name)
+        expect(page.locator("#input-text")).to_have_value(re.compile("改善客户覆盖率"))
+        analyze(2, "DOCX")
+        expect(page.locator("dialog")).to_contain_text(args.docx.name)
+        expect(page.locator("dialog")).to_contain_text("丰林软件")
+        click(page.get_by_role("button", name="关闭", exact=True))
+        pending_count = 2
+
+    if not args.record:
+        expect(page.get_by_role("region", name="研究材料").locator(".material-row")).to_have_count(pending_count)
+        if args.pdf:
+            open_material(page)
+            page.locator("#material-file").set_input_files({
+                "name": "damaged.pdf", "mimeType": "application/pdf", "buffer": b"broken fixture",
+            })
+            expect(page.locator("#file-status")).to_contain_text("无法读取文件")
+            click(page.get_by_role("button", name="关闭", exact=True))
         peer = context.new_page()
         peer.goto(args.url, wait_until="networkidle")
         open_material(peer)
@@ -172,13 +222,13 @@ def play(browser):
         peer.route("**/api/analyze", lambda route: held_routes.append(route))
         with peer.expect_request("**/api/analyze"):
             click(peer.get_by_role("button", name="运行实时分析"))
-    click(page.get_by_role("button", name="重置演示", exact=True))
+    click(page.get_by_role("button", name="重置工作台", exact=True))
     confirm = page.get_by_role("button", name="确认重置", exact=True)
     if peer:
         with peer.expect_event("requestfailed", predicate=lambda req: req.url.endswith("/api/analyze")):
             click(confirm)
         held_routes[0].abort()
-        expect(peer.locator(".headline")).to_contain_text("已披露预案")
+        expect(peer.locator("#event-count")).to_have_text("0")
         expect(peer.locator("#pending-count")).to_have_text("0")
         expect(peer.locator("dialog")).not_to_be_visible()
         open_material(peer)
@@ -187,24 +237,24 @@ def play(browser):
         page.reload(wait_until="networkidle")
     else:
         click(confirm)
-    expect(status).to_contain_text("已披露预案")
-    expect(page.locator("#event-count")).to_have_text("1")
+    expect(status).to_have_count(0)
+    expect(page.locator("#event-count")).to_have_text("0")
     expect(page.locator("#alert-count")).to_have_text("0")
     expect(page.locator("#pending-count")).to_have_text("0")
-    caption("重置恢复已披露预案，清空本浏览器的导入和提醒", 8)
+    caption("重置清空材料、提醒和演示，恢复空白工作台", 8)
     assert not errors, errors
 
     if args.record:
         video = page.video
         context.close()
-        video.save_as(demo_folder / "event-evidence-tracker-demo.webm")
+        video.save_as(demo_folder / "event-evidence-tracker-workspace-demo.webm")
         video.delete()
     else:
         page.screenshot(path=ROOT / "temp" / "desktop-qa.png")
         context.close()
         mobile = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True)
         mobile.goto(args.url, wait_until="networkidle")
-        expect(mobile.locator(".headline")).to_contain_text("已披露预案")
+        expect(mobile.get_by_role("heading", name="从一份公告开始")).to_be_visible()
         assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth")
         mobile.screenshot(path=ROOT / "temp" / "mobile-qa.png", full_page=True)
         mobile.close()
