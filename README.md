@@ -2,9 +2,11 @@
 
 面向跟踪上市公司交易的研究员。打开事件时先看最新状态和状态变化，再从结论定位公告引句、来源与 PDF 页码。历史版本用来回看当时可获得的证据。
 
-[完整公网演示](https://event-evidence-tracker-9a3374.netlify.app/) · [备用公告回放](https://n768678766-hue.github.io/event-evidence-tracker/) · [源码仓库](https://github.com/n768678766-hue/event-evidence-tracker) · [89 秒操作视频](https://github.com/n768678766-hue/event-evidence-tracker/releases/download/v1.0.0/event-evidence-tracker-workspace-demo.mp4) · [公告验收表](docs/source-review.md) · [测试说明](docs/testing.md) · [AI 使用与验证](docs/ai-verification.md)
+[完整公网演示](https://event-evidence-tracker-9a3374.netlify.app/) · [备用公告回放](https://n768678766-hue.github.io/event-evidence-tracker/) · [源码仓库](https://github.com/n768678766-hue/event-evidence-tracker) · [133 秒操作视频（旁白与同步字幕）](https://github.com/n768678766-hue/event-evidence-tracker/releases/download/demo-2026-12-09/event-evidence-tracker-demo-2026-12-09.mp4) · [公告验收表](docs/source-review.md) · [测试说明](docs/testing.md) · [AI 使用与验证](docs/ai-verification.md)
 
 Netlify 工作台免登录，初次访问为空白。可以导入自己的公告，也可以单独加载海光信息案例。GitHub Pages 入口提供案例回放、证据核对、提醒和重置。
+
+操作视频录制于公网工作台，演示海光案例回放，以及国泰君安换股吸收合并海通证券的四份真实公告从实时初审、人工复核到形成时间线的流程。[视频发布页与独立字幕](https://github.com/n768678766-hue/event-evidence-tracker/releases/tag/demo-2026-12-09)
 
 ## 约 90 秒体验
 
